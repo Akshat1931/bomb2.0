@@ -131,11 +131,12 @@
   // ── Theme, Density, Zen ────────────────────────────────────────
   function applyVisualPrefs() {
     const root = document.documentElement;
+    if (IS_EMBED) root.setAttribute('data-embed', '1');
     root.setAttribute('data-theme', prefs.theme === 'light' ? 'light' : 'dark');
     root.setAttribute('data-density', prefs.density === 'compact' ? 'compact' : 'comfortable');
-    root.setAttribute('data-zen', prefs.zen ? 'true' : 'false');
-    root.setAttribute('data-sidebar', prefs.sidebarCollapsed ? 'collapsed' : 'open');
-    root.setAttribute('data-mode', prefs.mode === 'workspace' ? 'workspace' : 'single');
+    root.setAttribute('data-zen', (!IS_EMBED && prefs.zen) ? 'true' : 'false');
+    root.setAttribute('data-sidebar', (!IS_EMBED && prefs.sidebarCollapsed) ? 'collapsed' : 'open');
+    root.setAttribute('data-mode', (!IS_EMBED && prefs.mode === 'workspace') ? 'workspace' : 'single');
   }
 
   // ── Form Input Persistence & Undo/Redo Snapshots ───────────────

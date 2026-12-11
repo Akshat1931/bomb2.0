@@ -1682,6 +1682,7 @@
 
     if (IS_EMBED) {
       document.documentElement.setAttribute('data-embed', '1');
+      document.documentElement.setAttribute('data-mode', 'single');
       const targetMod = BY_SECTION[EMBED_MOD] ? EMBED_MOD : 'solverSection';
       ensureModuleInitialized(targetMod);
       document.querySelectorAll('.page-section').forEach((el) => {

@@ -639,6 +639,9 @@ html[data-embed="1"] .app-content {
 html[data-embed="1"] .page-section {
   max-width: 100% !important;
 }
+html[data-embed="1"] .page-section.active {
+  display: block !important;
+}
 
 .sb-footer {
   padding: 10px 12px;

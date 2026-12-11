@@ -268,6 +268,10 @@ async function testUiAndDragDropContracts() {
   assert.ok(css.includes('body.has-bomb-hud .notes-drawer'), 'Missing HUD clearance for Notes drawer close button');
   assert.ok(css.includes('.room-actions-grid'), 'Missing responsive room-actions-grid class');
   assert.ok(css.includes('@media (max-width: 640px)'), 'Missing mobile 640px responsive rules');
+  assert.ok(/html\[data-embed="1"\]\s+\.page-section\.active\s*\{[\s\S]*display:\s*block\s*!important/i.test(css), 'Missing embed active section visibility rule');
+
+  const smSrc = fs.readFileSync(path.join(ROOT, 'core/state-manager.js'), 'utf8');
+  assert.ok(smSrc.includes("!IS_EMBED && prefs.mode === 'workspace'"), 'Embed iframe must force data-mode="single" so section renders visible');
 
   const dd = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
   assert.ok(dd.includes('handleDataTransferAll'), 'Missing multi-file handleDataTransferAll in dragdrop-helper.js');
