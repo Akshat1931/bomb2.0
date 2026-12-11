@@ -885,6 +885,11 @@ html[data-mode="workspace"] .page-section.ws-open.active {
   box-shadow: 0 0 0 1px var(--accent-dim), var(--shadow-md);
 }
 
+.page-section.dd-hover {
+  outline: 2px dashed var(--accent) !important;
+  outline-offset: -3px;
+}
+
 html[data-mode="workspace"] .page-section.ws-open.ws-collapsed > :not(.ws-panel-bar) {
   display: none !important;
 }

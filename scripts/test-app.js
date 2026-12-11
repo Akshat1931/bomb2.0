@@ -275,9 +275,12 @@ async function testUiAndDragDropContracts() {
 
   const dd = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
   assert.ok(dd.includes('handleDataTransferAll'), 'Missing multi-file handleDataTransferAll in dragdrop-helper.js');
-  assert.ok(/if \(secId === 'symbolsSection'\)[\s\S]{0,80}deliverToSection\(secId, entries\[0\]\.file, entries\[0\]\.img\)/.test(dd), 'Symbols must remain explicit single-slot manual target');
+  assert.ok(dd.includes('!droppedSecEl'), 'Bomb auto-detect must only trigger outside module .page-section');
+  assert.ok(dd.includes("replace(/__\\d+$/, '')"), 'deliverBatchToSection must normalize multi-instance __N IDs');
+  assert.ok(/if \(baseSecId === 'symbolsSection'\)[\s\S]{0,80}deliverToSection\(baseSecId, entries\[0\]\.file, entries\[0\]\.img\)/.test(dd), 'Symbols must remain explicit single-slot manual target');
 
   const solverHtml = fs.readFileSync(path.join(ROOT, 'solver.html'), 'utf8');
+  assert.ok(solverHtml.includes("if (!droppedSec || droppedSec.id !== 'solverSection') return;"), 'Single Maze drop handler must not steal blank-area drops');
   assert.ok(solverHtml.includes('id="sbAuthBar"'), 'Missing non-floating #sbAuthBar in sidebar footer');
   assert.ok(solverHtml.includes('function analyzeSingleMazeImage') && solverHtml.includes('function handleSingleMazeImages'), 'Missing intelligent Single Maze classifier');
 

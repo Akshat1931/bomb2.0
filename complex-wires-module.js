@@ -421,7 +421,7 @@
       const presetSelect = document.getElementById('cwPresetSelect');
 
       function handleFile(f) {
-        if (!f || !f.type.startsWith('image/')) return;
+        if (!f || (f.type && !f.type.startsWith('image/'))) return;
         const img = new Image();
         img.onload = () => {
           try {

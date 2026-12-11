@@ -2784,10 +2784,10 @@
 
     document.addEventListener('drop', (e) => {
       // Bubble phase: box-level handlers call stopPropagation so this
-      // only runs when drop lands on page background (outside b1/b2).
+      // only runs when drop lands inside #solverSection background (outside b1/b2).
       if (!isSingleMazeActive()) return;
       const droppedSec = e.target?.closest?.('.page-section');
-      if (droppedSec && droppedSec.id !== 'solverSection') return;
+      if (!droppedSec || droppedSec.id !== 'solverSection') return;
       e.preventDefault();
       e.stopPropagation();
       const slot = (pasteTargetSlot === 1 || pasteTargetSlot === 2) ? pasteTargetSlot : 1;

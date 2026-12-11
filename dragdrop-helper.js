@@ -323,21 +323,27 @@
     return active ? active.id : null;
   }
 
+  function clearHoverHighlight() {
+    document.querySelectorAll('.page-section.dd-hover').forEach((el) => el.classList.remove('dd-hover'));
+  }
+
   function routeDropToActiveModule(dataTransfer, targetEl) {
+    clearHoverHighlight();
+    if (!dataTransfer || claimed.has(dataTransfer)) return;
+
     const onBombDropTarget = Boolean(targetEl?.closest?.('#tbScanBtn, #wsEmptyState, #wsDock'));
-    const insideSpecificModuleZone = Boolean(
-      targetEl?.closest?.('[data-dd-attached], .box, .chess-dropzone, .sym-slot, .logic-stage-card, .mk-dropzone, .morse-dropzone, .whos-dropzone, .piano-drop, .password-drop')
-    );
-    const targetSec = targetEl?.closest?.('.page-section')?.id || getActiveSection();
+    const droppedSecEl = targetEl?.closest?.('.page-section');
+    const targetSec = droppedSecEl?.id || getActiveSection();
 
     handleDataTransferAll(dataTransfer, (entries) => {
       if (!entries || !entries.length) return;
       const firstImg = entries[0]?.img;
+      // Bomb auto-detect runs ONLY when dropped on blank area (outside any module section) or dedicated bomb drop targets
       if (
         firstImg &&
         window.BombScanner &&
         (onBombDropTarget ||
-          (!insideSpecificModuleZone &&
+          (!droppedSecEl &&
             entries.length === 1 &&
             typeof window.BombScanner.looksLikeBombOverview === 'function' &&
             window.BombScanner.looksLikeBombOverview(firstImg)))
@@ -368,8 +374,9 @@
 
   function deliverBatchToSection(secId, entries) {
     if (!secId || !entries || !entries.length) return;
+    const baseSecId = String(secId).replace(/__\d+$/, '');
 
-    if (secId === 'solverSection') {
+    if (baseSecId === 'solverSection') {
       const multiView = document.getElementById('multiMazeView');
       if (multiView && multiView.style.display !== 'none') {
         if (typeof window.multiMazeProcessDroppedImages === 'function') {
@@ -383,12 +390,12 @@
       }
     }
 
-    if (secId === 'chessSection' && typeof window.chessProcessFilesAuto === 'function') {
+    if (baseSecId === 'chessSection' && typeof window.chessProcessFilesAuto === 'function') {
       window.chessProcessFilesAuto(entries.map((e) => e.file).filter(Boolean));
       return;
     }
 
-    if (secId === 'logicSection' && typeof window.readLogicPictureForStage === 'function') {
+    if (baseSecId === 'logicSection' && typeof window.readLogicPictureForStage === 'function') {
       entries.forEach((entry, idx) => {
         const run = () => window.readLogicPictureForStage(entry.file, entry.img, (window.getLogicNextStage?.() || 1));
         if (idx === 0) run();
@@ -398,8 +405,8 @@
     }
 
     // Explicit manual target modules always use single-item delivery
-    if (secId === 'symbolsSection') {
-      deliverToSection(secId, entries[0].file, entries[0].img);
+    if (baseSecId === 'symbolsSection') {
+      deliverToSection(baseSecId, entries[0].file, entries[0].img);
       return;
     }
 
@@ -416,23 +423,24 @@
       blackjackSection: 'blackjackFileInput',
       simonsSection: 'simonsFileInput'
     };
-    if (multiInputMap[secId]) {
-      const input = document.getElementById(multiInputMap[secId]);
+    if (multiInputMap[baseSecId]) {
+      const input = document.getElementById(multiInputMap[baseSecId]);
       if (input) {
         feedFilesSequentially(input, entries);
         return;
       }
     }
 
-    deliverToSection(secId, entries[0].file, entries[0].img);
+    deliverToSection(baseSecId, entries[0].file, entries[0].img);
   }
 
   function deliverToSection(secId, file, img) {
     if (!secId) return;
+    const baseSecId = String(secId).replace(/__\d+$/, '');
     {
       if (!file && !img) return;
 
-      switch (secId) {
+      switch (baseSecId) {
         case 'solverSection': {
           // Check if multi-maze is open
           const multiView = document.getElementById('multiMazeView');
@@ -626,6 +634,8 @@
       e.stopPropagation(); // Stop document bubble so we don't double process
       el.classList.remove('active', 'dragover');
       el.style.borderColor = el.dataset.prevBorder || '';
+      clearHoverHighlight();
+      if (e.dataTransfer && claimed.has(e.dataTransfer)) return;
 
       if (options.multi) {
         handleDataTransferAll(e.dataTransfer, (entries) => {
@@ -742,12 +752,33 @@
   }
 
   // ── DOCUMENT-LEVEL GLOBAL SAFETY NET ─────────────────────────────
-  // Crucial: calling preventDefault() on dragover prevents browser from opening
-  // any dropped file or Discord link in a new tab!
+  // Capture-phase dragenter/dragover prevents Chrome from blocking file drops over textareas/inputs
+  // and highlights the hovered module card so users know dropping anywhere inside it targets that module.
+  window.addEventListener(
+    'dragenter',
+    function (e) {
+      e.preventDefault();
+    },
+    true
+  );
+
   window.addEventListener(
     'dragover',
     function (e) {
       e.preventDefault();
+      const sec = e.target?.closest?.('.page-section');
+      document.querySelectorAll('.page-section.dd-hover').forEach((el) => {
+        if (el !== sec) el.classList.remove('dd-hover');
+      });
+      if (sec) sec.classList.add('dd-hover');
+    },
+    true
+  );
+
+  window.addEventListener(
+    'dragleave',
+    function (e) {
+      if (!e.relatedTarget) clearHoverHighlight();
     },
     false
   );
@@ -756,7 +787,10 @@
     'drop',
     function (e) {
       e.preventDefault();
-      // If the drop reached document bubble phase, route to the hovered panel (Mode B) or focused module
+      clearHoverHighlight();
+      // If a dropzone listener already claimed this dataTransfer, don't process twice
+      if (e.dataTransfer && claimed.has(e.dataTransfer)) return;
+      // Route to hovered module (whole card) or Bomb Auto-Detect when dropped in blank area
       routeDropToActiveModule(e.dataTransfer, e.target);
     },
     false
