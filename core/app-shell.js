@@ -703,21 +703,26 @@
     const modItems = MODULES
       .map((m) => ({ type: 'module', mod: m, score: fuzzyScore(m, q) }))
       .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score)
       .map((x) => ({
         type: 'module',
         sectionId: x.mod.sectionId,
         icon: x.mod.icon,
         title: x.mod.name,
         sub: x.mod.desc,
-        tag: x.mod.ocr || x.mod.category
+        tag: x.mod.ocr || x.mod.category,
+        _score: x.score
       }));
 
     const actItems = QUICK_ACTIONS
       .filter((a) => !q || a.title.toLowerCase().includes(q.toLowerCase()) || a.sub.toLowerCase().includes(q.toLowerCase()))
-      .map((a) => ({ ...a, tag: a.sub }));
+      .map((a) => ({ ...a, tag: a.sub, _score: q ? 300 : 1 }));
 
-    cmdResults = q ? [...extraItems, ...modItems, ...actItems].slice(0, 14) : [...extraItems, ...modItems.slice(0, 10), ...actItems];
+    if (q) {
+      const merged = [...modItems, ...extraItems, ...actItems].sort((a, b) => (b._score || 0) - (a._score || 0));
+      cmdResults = merged.slice(0, 14);
+    } else {
+      cmdResults = [...extraItems, ...modItems.slice(0, 10), ...actItems];
+    }
     cmdSelectedIdx = 0;
     paintCommandRows();
   }

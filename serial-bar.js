@@ -10,7 +10,7 @@
 
   const KEY = 'ktane_bomb_serial';
   // module serial fields kept in step with the bar (each module listens for 'input' on its own)
-  const FIELDS = ['buttonSerialInput', 'cwSerialInput', 'simonsSerial', 'laundrySerialInput'];
+  const FIELDS = ['buttonSerialInput', 'cwSerialInput', 'simonsSerial', 'laundrySerialInput', 'bluescreenSerialInput'];
 
   const clean = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const load = () => { try { return clean(localStorage.getItem(KEY)); } catch (e) { return ''; } };

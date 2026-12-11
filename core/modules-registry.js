@@ -197,6 +197,12 @@
       desc: 'Exact probability analyzer for 6×6 Battleship fleets with hit/miss tracking.'
     },
     {
+      id: 'bluescreen', sectionId: 'bluescreenSection', name: 'Bluescreen', shortName: 'Bluescreen',
+      icon: '🟦', category: 'signals', initFn: 'initBluescreenModule', ocr: 'Crash Image',
+      aliases: ['bluescreen', 'blue screen', 'bsod', 'crash', 'error', 'power cycle', 'needy'],
+      desc: 'Needy Bluescreen crash solver: reads 4-digit error & crash counts to find the module to power cycle.'
+    },
+    {
       id: 'help', sectionId: 'helpSection', name: 'Defusal Manual & Help', shortName: 'Manual / Help',
       icon: '📘', category: 'guides', initFn: null, ocr: null,
       aliases: ['help', 'guide', 'manual', 'docs', 'shortcuts', 'tips'],
@@ -217,27 +223,57 @@
     BY_ID[m.id] = m;
   });
 
-  function fuzzyScore(mod, query) {
-    if (!query) return 1;
-    const q = query.toLowerCase().trim();
+  function scoreToken(mod, tok) {
+    const cleanTok = tok.replace(/[^a-z0-9]/g, '');
     const name = mod.name.toLowerCase();
     const short = mod.shortName.toLowerCase();
     const id = mod.id.toLowerCase();
-    if (name === q || short === q || id === q) return 1000;
-    if (name.startsWith(q) || short.startsWith(q)) return 800;
-    if (name.includes(q) || short.includes(q)) return 600;
-    for (const alias of mod.aliases) {
-      if (alias === q) return 750;
-      if (alias.startsWith(q)) return 550;
-      if (alias.includes(q)) return 400;
+    const nameCompact = name.replace(/[^a-z0-9]/g, '');
+    const shortCompact = short.replace(/[^a-z0-9]/g, '');
+
+    if (name === tok || short === tok || id === tok || (cleanTok && (nameCompact === cleanTok || shortCompact === cleanTok))) return 1000;
+    if (name.startsWith(tok) || short.startsWith(tok) || (cleanTok && nameCompact.startsWith(cleanTok))) return 800;
+    if (name.includes(tok) || short.includes(tok) || (cleanTok && nameCompact.includes(cleanTok))) return 600;
+
+    let bestAlias = 0;
+    for (const rawAlias of mod.aliases) {
+      const alias = rawAlias.toLowerCase();
+      const aliasCompact = alias.replace(/[^a-z0-9]/g, '');
+      if (alias === tok || (cleanTok && aliasCompact === cleanTok)) bestAlias = Math.max(bestAlias, 750);
+      else if (alias.startsWith(tok) || (cleanTok && aliasCompact.startsWith(cleanTok))) bestAlias = Math.max(bestAlias, 550);
+      else if (alias.includes(tok) || (cleanTok && aliasCompact.includes(cleanTok))) bestAlias = Math.max(bestAlias, 400);
     }
-    if (mod.category.includes(q) || mod.desc.toLowerCase().includes(q)) return 250;
-    // Subsequence match
+    if (bestAlias > 0) return bestAlias;
+
+    if (mod.category.toLowerCase().includes(tok) || mod.desc.toLowerCase().includes(tok)) return 250;
+
+    // Word-initials acronym match (e.g. "wof" -> "Who's on First", "cw" -> "Complex Wires")
+    const initials = name.split(/[\s-]+/).map((w) => w[0] || '').join('');
+    if (cleanTok.length >= 2 && initials.startsWith(cleanTok)) return 350;
+
+    // Ordered subsequence match on name
     let qi = 0;
-    for (let i = 0; i < name.length && qi < q.length; i++) {
-      if (name[i] === q[qi]) qi++;
+    for (let i = 0; i < name.length && qi < tok.length; i++) {
+      if (name[i] === tok[qi]) qi++;
     }
-    return qi === q.length ? 150 : 0;
+    return qi === tok.length ? 150 : 0;
+  }
+
+  function fuzzyScore(mod, query) {
+    if (!query) return 1;
+    const q = query.toLowerCase().trim();
+    if (!q) return 1;
+    const direct = scoreToken(mod, q);
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (tokens.length <= 1) return direct;
+
+    let total = direct;
+    for (const tok of tokens) {
+      const s = scoreToken(mod, tok);
+      if (s <= 0) return 0;
+      total += s;
+    }
+    return Math.round(total / tokens.length) + (direct ? 200 : 0);
   }
 
   window.BombRegistry = {

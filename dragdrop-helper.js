@@ -603,6 +603,11 @@
           if (file && input) feedFileToInput(input, file);
           break;
         }
+        case 'bluescreenSection': {
+          const input = document.getElementById('bluescreenFileInput');
+          if (file && input) feedFileToInput(input, file);
+          break;
+        }
       }
     }
   }

@@ -18,7 +18,7 @@
     { keys: ['PRESSURE', 'VALVE'], sectionId: null, label: 'Pressure (Needy)', needy: true, infoOnly: true },
     { keys: ['BALANCE', 'CHEMISTRY'], sectionId: null, label: 'Balance (Chemistry)', infoOnly: true },
     { keys: ['ECHO'], sectionId: null, label: 'Echo', infoOnly: true },
-    { keys: ['BLUESCREEN', 'BLUE SCREEN'], sectionId: null, label: 'Bluescreen', infoOnly: true },
+    { keys: ['BLUESCREEN', 'BLUE SCREEN'], sectionId: 'bluescreenSection', label: 'Bluescreen', needy: true },
     { keys: ['QUEENS', 'QUEEN', 'N-QUEEN', 'NQUEEN', 'N QUEENS', 'STAR BATTLE'], sectionId: 'nqueenSection', label: 'N-Queen & Star Battle' },
     { keys: ['LIMBO'], sectionId: 'limboSection', label: 'Limbo' },
     { keys: ['MEMORY'], sectionId: 'memorySection', label: 'Memory' },
@@ -511,13 +511,18 @@
       const gridBottomY = lastRow ? (lastRow.y0 + (lastRow.pitch || geom.cellW)) : h;
       const detectedTimer = await detectFooterTimer(canvas, data, w, h, gridBottomY, worker);
 
-      return {
+      const scan = {
         rows: geom.rows.length,
         cols: geom.cols,
         hasRedBatteryBorder,
         detectedTimer,
         cards
       };
+      if (typeof window !== 'undefined') {
+        window.__lastBombScan = scan;
+        try { window.dispatchEvent(new CustomEvent('ktane:bomb-scanned', { detail: scan })); } catch {}
+      }
+      return scan;
     } finally {
       // Restore default Tesseract whitelist so Search / Who's on First / Logic OCR stay clean
       try {

@@ -1,19 +1,27 @@
 /**
- * Search Solver Module for Keep Talking and Nobody Explains
- * 
+ * Word Search Solver Module for Bomb 2.0
+ *
  * Features:
- * 1. 5x5 grid reader and word finder: bomb_boomed's (bomb-logic.js) — letter shapes, then OCR
- *    for unclear cells; every word from the list found in the grid is given (Copy All).
- * 2. Automatic Stage Detection from indicator lights on the right (Stage 1, 2, 3).
- * 3. Pre-populated & Editable Word Lists (Search #1, Search #2, custom stage words).
- * 4. Multi-word detection across all 8 directions, listing all matching words.
- * 5. Interactive 5x5 grid with cell editing and neon green word path highlighting.
+ * 1. 5x5 glyph shape matcher + auto-aligned grid detector (supports BOTH full module screenshots
+ *    and cropped/off-center 5x5 grids), backed by Tesseract OCR for unclear cells (e.g. B, I, Q).
+ * 2. 628-word game bank (BombLogic.search.MASTER_SEARCH_WORDS), editable & auto-saved cleanly,
+ *    with O(1) Set deduplication and room manual synchronization (#searchWordsTextarea).
+ * 3. Interactive 5x5 board: instant 1-key overwrite, arrow/backspace navigation, 25-letter paste
+ *    into any cell, low-confidence amber highlights, and gold/green word path visualization.
+ * 4. Copy All & individual reversed-word labels (e.g. BEST (TSEB)) + Sample grid loader.
  */
+(function () {
+  'use strict';
 
-(function() {
-  // The game's word bank, 628 words (bomb_boomed's MASTER_SEARCH_WORDS, from bomb-logic.js): every
-  // word found in the grid is given. It replaced the old 48-word list on 2026-11-24.
-  const DEFAULT_WORDS_TEXT = window.BombLogic.search.MASTER_SEARCH_WORDS;
+  const WORDS_KEY = 'bombvision_search_words_v2';
+  const OLD_WORDS_KEY = 'bombvision_search_words';
+  try { localStorage.removeItem(OLD_WORDS_KEY); } catch {}
+
+  const SAMPLE_GRIDS = [
+    [['W','F','P','N','B'],['C','U','Y','I','E'],['Y','M','R','Y','S'],['E','D','A','S','T'],['E','M','J','T','M']],
+    [['H','M','R','C','M'],['V','N','W','O','T'],['P','N','M','E','L'],['G','M','E','J','O'],['X','K','J','F','V']],
+    [['Y','D','A','A','G'],['E','N','S','C','T'],['X','O','Z','D','C'],['H','P','R','M','D'],['P','K','H','T','U']]
+  ];
 
   const DIRS = [
     { dr: -1, dc: 0, name: 'Up', arrow: '↑' },
@@ -28,226 +36,399 @@
 
   const COLS = ['A', 'B', 'C', 'D', 'E'];
   const ROWS = ['1', '2', '3', '4', '5'];
+  const coord = (r, c) => `${COLS[c]}${ROWS[r]}`;
 
-  const searchState = {
-    initialized: false,
-    stage: 1, // 1, 2, or 3
-    autoDetectedStage: null,
-    grid: Array.from({ length: 5 }, () => Array(5).fill('')),
-    rawWordsText: DEFAULT_WORDS_TEXT,
-    wordEntries: [], // { word, label, stage }
-    foundWords: [],  // list of all matched words
-    selectedWordIndex: 0,
-    image: null
-  };
-
-  function coord(r, c) {
-    return `${COLS[c]}${ROWS[r]}`;
+  function defaultWordsText() {
+    return window.BombLogic?.search?.MASTER_SEARCH_WORDS || '';
   }
 
-  // ── DYNAMIC WORD LIST PARSER ──────────────────────────────
-  function parseWordListText(raw) {
-    searchState.rawWordsText = raw;
-    const lines = raw.split('\n');
-    const entries = [];
-    let currentLabel = 'Custom List';
-    let currentStage = 1;
+  function loadWordsText() {
+    const def = defaultWordsText();
+    try {
+      const saved = localStorage.getItem(WORDS_KEY);
+      return saved && saved.trim() ? saved : def;
+    } catch {
+      return def;
+    }
+  }
 
-    for (let line of lines) {
-      line = line.trim();
-      if (!line) continue;
-
-      // Check if line is a header like "Search #1, Stage 2:"
-      const headerMatch = line.match(/(?:Search\s*#?([12])\s*,\s*)?Stage\s*([123])/i);
-      if (headerMatch) {
-        const searchNum = headerMatch[1] ? `Search #${headerMatch[1]}` : 'Search';
-        currentStage = parseInt(headerMatch[2], 10);
-        currentLabel = `${searchNum}, Stage ${currentStage}`;
-        continue;
+  function parseSearchWordList(raw) {
+    const tokens = String(raw || '').toUpperCase().split(/[\s,;|]+/);
+    const seen = new Set();
+    const list = [];
+    for (const tok of tokens) {
+      const clean = tok.replace(/[^A-Z]/g, '');
+      if (clean.length >= 2 && clean.length <= 5 && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
       }
+    }
+    return list;
+  }
 
-      // Extract uppercase words (3 to 6 letters)
-      const words = line.match(/[A-Za-z]{3,6}/g);
-      if (words) {
-        for (let w of words) {
-          const upper = w.toUpperCase();
-          if (!entries.some(e => e.word === upper && e.stage === currentStage && e.label === currentLabel)) {
-            entries.push({
-              word: upper,
-              label: currentLabel,
-              stage: currentStage
-            });
+  // ── Auto-Grid Detector for Cropped / Off-Center Screenshots ──
+  function detectAutoGridBounds(data, W, H) {
+    if (!data || W < 40 || H < 40) return null;
+    const minDim = Math.min(W, H);
+    const mask = new Uint8Array(W * H);
+
+    // Bright neutral-white letter ink (ignores gold titles and orange indicator LEDs)
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const sat = Math.max(r, g, b) - Math.min(r, g, b);
+        if (lum >= 155 && sat <= 58) mask[y * W + x] = 1;
+      }
+    }
+
+    const seen = new Uint8Array(W * H);
+    const stack = [];
+    const comps = [];
+    const minH = Math.max(4, minDim * 0.035);
+    const maxH = Math.max(12, minDim * 0.20);
+
+    for (let s = 0; s < W * H; s++) {
+      if (!mask[s] || seen[s]) continue;
+      let area = 0, bx0 = W, by0 = H, bx1 = -1, by1 = -1;
+      stack.push(s);
+      seen[s] = 1;
+      while (stack.length) {
+        const p = stack.pop();
+        const x = p % W;
+        const y = (p - x) / W;
+        area++;
+        if (x < bx0) bx0 = x;
+        if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y;
+        if (y > by1) by1 = y;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const q = ny * W + nx;
+            if (mask[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
           }
         }
       }
-    }
-
-    searchState.wordEntries = entries;
-  }
-
-  // ── COMPUTER VISION & STAGE DETECTION ─────────────────────
-  function detectStageFromImage(img) {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-
-    const W = img.width;
-    const H = img.height;
-
-    // Relative light positions on right indicator pill:
-    // x ~ 0.741 * W (326 in 440)
-    // Stage 1 y ~ 0.427 * H (188 in 440)
-    // Stage 2 y ~ 0.545 * H (240 in 440)
-    // Stage 3 y ~ 0.666 * H (293 in 440)
-    const lightX = Math.round(W * 0.741);
-    const lightYs = [
-      Math.round(H * 0.427),
-      Math.round(H * 0.545),
-      Math.round(H * 0.666)
-    ];
-
-    let activeStage = 1;
-
-    for (let i = 0; i < 3; i++) {
-      const y = lightYs[i];
-      const p = ctx.getImageData(lightX - 3, y - 3, 7, 7).data;
-      let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
-      for (let j = 0; j < p.length; j += 4) {
-        sumR += p[j];
-        sumG += p[j+1];
-        sumB += p[j+2];
-        cnt++;
-      }
-      const r = sumR / cnt;
-      const g = sumG / cnt;
-      const b = sumB / cnt;
-
-      // Orange active light: R > 200, G in 140..210, B < 150
-      if (r > 190 && g > 130 && b < 160 && r > g) {
-        activeStage = i + 1;
-        break;
+      const bw = bx1 - bx0 + 1;
+      const bh = by1 - by0 + 1;
+      if (area >= 6 && bh >= minH && bh <= maxH && bw <= bh * 1.55) {
+        comps.push({ cx: (bx0 + bx1) / 2, cy: (by0 + by1) / 2, bw, bh, bx0, by0, bx1, by1 });
       }
     }
 
-    return activeStage;
+    if (comps.length < 12) return null;
+
+    // Keep components near the median glyph height
+    const heights = comps.map((c) => c.bh).sort((a, b) => a - b);
+    const medH = heights[heights.length >> 1];
+    const glyphs = comps.filter((c) => c.bh >= medH * 0.68 && c.bh <= medH * 1.38);
+    if (glyphs.length < 12) return null;
+
+    // Cluster into 5 rows and 5 cols by trimming 5%-95% span of centers
+    const xs = glyphs.map((c) => c.cx).sort((a, b) => a - b);
+    const ys = glyphs.map((c) => c.cy).sort((a, b) => a - b);
+    const minCx = xs[0], maxCx = xs[xs.length - 1];
+    const minCy = ys[0], maxCy = ys[ys.length - 1];
+    const spanX = maxCx - minCx;
+    const spanY = maxCy - minCy;
+    if (spanX < minDim * 0.25 || spanY < minDim * 0.25) return null;
+
+    // Square pitch check (a 5x5 grid has 4 pitches between col 0..4 and row 0..4)
+    const pitchX = spanX / 4;
+    const pitchY = spanY / 4;
+    if (Math.max(pitchX, pitchY) / Math.max(1, Math.min(pitchX, pitchY)) > 1.35) return null;
+
+    const pitch = (pitchX + pitchY) / 2;
+    const centerX = (minCx + maxCx) / 2;
+    const centerY = (minCy + maxCy) / 2;
+    const gridX0 = centerX - 2.5 * pitch;
+    const gridY0 = centerY - 2.5 * pitch;
+    const gridSize = 5 * pitch;
+
+    return {
+      gridX0,
+      gridY0,
+      gridSize,
+      pitch,
+      colCenters: [0, 1, 2, 3, 4].map((c) => centerX + (c - 2) * pitch),
+      rowCenters: [0, 1, 2, 3, 4].map((r) => centerY + (r - 2) * pitch)
+    };
   }
 
-  function drawPreviewCell(previewCanvas, r, c, char) {
+  window.SearchHelper = {
+    parseSearchWordList,
+    detectAutoGridBounds
+  };
+
+  if (typeof document === 'undefined') return;
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  const searchState = {
+    initialized: false,
+    grid: Array.from({ length: 5 }, () => Array(5).fill('')),
+    confidence: Array.from({ length: 5 }, () => Array(5).fill(100)),
+    rawWordsText: loadWordsText(),
+    wordList: [],
+    foundWords: [],
+    allHitCells: new Set(),
+    selectedWordIndex: 0,
+    sampleIndex: 0,
+    image: null,
+    ocrProgress: null,
+    runId: 0
+  };
+
+  function refreshWordList(raw, persist = false) {
+    searchState.rawWordsText = raw;
+    searchState.wordList = parseSearchWordList(raw);
+    if (persist) {
+      try { localStorage.setItem(WORDS_KEY, raw); } catch {}
+    }
+    const cntEl = document.getElementById('srWordCountPill');
+    if (cntEl) cntEl.textContent = `${searchState.wordList.length} words`;
+  }
+
+  function drawPreviewCell(previewCanvas, r, c, char, isLowConf) {
     if (!previewCanvas) return;
     const pCtx = previewCanvas.getContext('2d');
     const px = c * 45 + 10;
     const py = r * 45 + 10;
-    pCtx.fillStyle = '#1e2442';
-    pCtx.strokeStyle = '#3b82f6';
-    pCtx.lineWidth = 1.5;
+    pCtx.fillStyle = isLowConf ? '#261e0c' : '#161b33';
+    pCtx.strokeStyle = isLowConf ? '#f5c542' : '#3b82f6';
+    pCtx.lineWidth = isLowConf ? 2 : 1.5;
     pCtx.fillRect(px, py, 38, 38);
     pCtx.strokeRect(px, py, 38, 38);
 
-    pCtx.fillStyle = '#ffffff';
-    pCtx.font = 'bold 22px Outfit, sans-serif';
+    pCtx.fillStyle = isLowConf ? '#ffd875' : '#ffffff';
+    pCtx.font = 'bold 21px Outfit, sans-serif';
     pCtx.textAlign = 'center';
     pCtx.textBaseline = 'middle';
     pCtx.fillText(char || '?', px + 19, py + 20);
   }
 
-  // ── Reading the grid: bomb_boomed's (window.BombLogic.search, bomb-logic.js) ──
-  // 1. every cell's shape is matched against letters cut from real game screenshots (on a copy
-  //    scaled to the game's 440 px width); 2. Tesseract reads only the cells the shape isn't sure
-  //    about, and the shape vetoes OCR letters it clearly disagrees with.
+  function evaluateShapeOnCanvas(S, img, autoBounds) {
+    const iw0 = img.naturalWidth || img.width;
+    const ih0 = img.naturalHeight || img.height;
+    const nW = 440;
+    const nH = autoBounds ? 440 : Math.max(1, Math.round(440 * ih0 / iw0));
+    const nCanvas = document.createElement('canvas');
+    nCanvas.width = nW;
+    nCanvas.height = nH;
+    const nCtx = nCanvas.getContext('2d', { willReadFrequently: true });
+    nCtx.imageSmoothingQuality = 'high';
+
+    if (autoBounds) {
+      // Map detected 5x5 grid bounds directly onto canonical [98..298] x [142..342] in 440x440
+      nCtx.fillStyle = '#181c28';
+      nCtx.fillRect(0, 0, nW, nH);
+      const sx = autoBounds.gridX0;
+      const sy = autoBounds.gridY0;
+      const sSize = autoBounds.gridSize;
+      nCtx.drawImage(img, sx, sy, sSize, sSize, 98, 142, 200, 200);
+    } else {
+      nCtx.drawImage(img, 0, 0, nW, nH);
+    }
+
+    const nData = nCtx.getImageData(0, 0, nW, nH).data;
+    let validCount = 0;
+    let sureCount = 0;
+    let scoreSum = 0;
+    const shape = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => {
+      const f = S.cellFeature(nData, nW, nH, r, c);
+      const m = S.matchGlyph(f, S.SEARCH_GLYPHS);
+      if (f) { validCount++; scoreSum += m.score; }
+      if (m.sure) sureCount++;
+      return { f, m };
+    }));
+
+    return {
+      aligned: Boolean(autoBounds),
+      nCanvas,
+      nW,
+      nH,
+      shape,
+      validCount,
+      sureCount,
+      avgScore: validCount ? scoreSum / validCount : 0
+    };
+  }
+
+  function setProgress(pct) {
+    searchState.ocrProgress = pct;
+    const wrap = document.getElementById('srOcrProgressWrap');
+    const bar = document.getElementById('srOcrProgressBar');
+    if (!wrap || !bar) return;
+    if (pct === null) {
+      wrap.style.display = 'none';
+      bar.style.width = '0%';
+    } else {
+      wrap.style.display = 'block';
+      bar.style.width = `${Math.max(4, Math.min(100, pct))}%`;
+    }
+  }
+
   async function runOcrOnSearchImage() {
     const statusEl = document.getElementById('searchOcrStatus');
-    if (!searchState.image) return;
-    const S = window.BombLogic.search;
+    const img = searchState.image;
+    const S = window.BombLogic?.search;
+    if (!img || !S) return;
+
     const say = (html) => { if (statusEl) statusEl.innerHTML = html; };
-    const runId = (searchState.runId = (searchState.runId || 0) + 1);
+    const runId = ++searchState.runId;
     const stale = () => runId !== searchState.runId;
 
-    // Detect stage from the 3 indicator lights on the right
-    const detectedStage = detectStageFromImage(searchState.image);
-    searchState.autoDetectedStage = detectedStage;
-    searchState.stage = detectedStage;
-    updateStageButtons();
-
-    const img = searchState.image;
     const previewCanvas = document.getElementById('searchOcrPreviewCanvas');
     const previewLabel = document.getElementById('searchOcrPreviewLabel');
     if (previewCanvas) {
       previewCanvas.width = 240;
       previewCanvas.height = 240;
       const pCtx = previewCanvas.getContext('2d');
-      pCtx.fillStyle = '#101426';
+      pCtx.fillStyle = '#0e1119';
       pCtx.fillRect(0, 0, 240, 240);
       if (previewLabel) previewLabel.style.display = 'block';
       previewCanvas.style.display = 'inline-block';
     }
-    const show = () => {
+
+    const syncView = () => {
       updateGridInputs();
-      for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) drawPreviewCell(previewCanvas, r, c, searchState.grid[r][c] || '?');
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const ch = searchState.grid[r][c];
+          const low = (searchState.confidence[r][c] || 0) < 65 || !ch || ch === '?' || ch === '…';
+          drawPreviewCell(previewCanvas, r, c, ch || '?', low);
+        }
+      }
       solveSearch();
     };
 
-    // 1. shape match
-    const iw0 = img.naturalWidth || img.width, ih0 = img.naturalHeight || img.height;
-    const nW = 440, nH = Math.max(1, Math.round(440 * ih0 / iw0));
-    const nCanvas = document.createElement('canvas');
-    nCanvas.width = nW; nCanvas.height = nH;
-    const nCtx = nCanvas.getContext('2d', { willReadFrequently: true });
-    nCtx.imageSmoothingQuality = 'high';
-    nCtx.drawImage(img, 0, 0, nW, nH);
-    const nData = nCtx.getImageData(0, 0, nW, nH).data;
-    const shape = Array.from({ length: 5 }, (_, r) => Array.from({ length: 5 }, (_, c) => {
-      const f = S.cellFeature(nData, nW, nH, r, c);
-      return { f, m: S.matchGlyph(f, S.SEARCH_GLYPHS) };
-    }));
-    const unsure = shape.flat().filter(x => !x.m.sure).length;
-    searchState.grid = shape.map(row => row.map(x => (x.m.sure ? x.m.letter : '')));
-    show();
-    if (!unsure) {
-      say(`<span style="color:#22c55e;">✓ Stage ${detectedStage}: read all 25 letters by shape.</span>`);
+    // 1. Try canonical 440x440 layout first; if sparse, auto-detect cropped/off-center 5x5 grid
+    let evalRes = evaluateShapeOnCanvas(S, img, null);
+    if (evalRes.sureCount < 14 && (evalRes.validCount < 22 || evalRes.avgScore < 0.72)) {
+      const iw0 = img.naturalWidth || img.width;
+      const ih0 = img.naturalHeight || img.height;
+      const probeCanvas = document.createElement('canvas');
+      probeCanvas.width = iw0;
+      probeCanvas.height = ih0;
+      const pCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+      pCtx.drawImage(img, 0, 0, iw0, ih0);
+      const rawData = pCtx.getImageData(0, 0, iw0, ih0).data;
+      const autoBounds = detectAutoGridBounds(rawData, iw0, ih0);
+      if (autoBounds) {
+        const autoRes = evaluateShapeOnCanvas(S, img, autoBounds);
+        if (autoRes.sureCount > evalRes.sureCount || autoRes.avgScore > evalRes.avgScore + 0.05) {
+          evalRes = autoRes;
+        }
+      }
+    }
+
+    const { shape, aligned } = evalRes;
+    const unsureCells = [];
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        const cell = shape[r][c];
+        if (cell.m.sure) {
+          searchState.grid[r][c] = cell.m.letter;
+          searchState.confidence[r][c] = Math.round(cell.m.score * 100);
+        } else {
+          searchState.grid[r][c] = '…';
+          searchState.confidence[r][c] = 0;
+          unsureCells.push([r, c]);
+        }
+      }
+    }
+
+    syncView();
+
+    if (!unsureCells.length) {
+      setProgress(null);
+      say(`<span style="color:var(--green, #3ddc84);">✓ Read all 25 letters by shape${aligned ? ' (auto-aligned grid)' : ''}.</span>`);
       return;
     }
 
-    // 2. OCR for the unclear cells
-    say(`<span style="color:#ffd875;">Reading ${unsure} unclear cell${unsure > 1 ? 's' : ''} with OCR…</span>`);
+    setProgress(8);
+    say(`<span style="color:var(--accent-bright, #ffd875);">Reading ${unsureCells.length} unclear cell${unsureCells.length > 1 ? 's' : ''} with OCR…</span>`);
+
     let worker;
     try {
-      worker = await S.ensureOCRWorker(m => {
-        if (m && m.status === 'loading language traineddata') say(`<span style="color:#ffd875;">📡 Downloading OCR model… ${Math.round((m.progress || 0) * 100)}%</span>`);
+      worker = await S.ensureOCRWorker((m) => {
+        if (stale() || !m) return;
+        if (m.status === 'loading language traineddata') {
+          const pct = Math.round((m.progress || 0) * 100);
+          setProgress(Math.max(8, Math.round(pct * 0.2)));
+          say(`<span style="color:var(--accent-bright, #ffd875);">📡 Loading OCR model… ${pct}%</span>`);
+        }
       });
     } catch (err) {
       if (stale()) return;
-      // no OCR: the closest shape for the unclear cells, so only those need checking
-      searchState.grid = shape.map(row => row.map(x => x.m.letter || ''));
-      show();
-      say(`<span style="color:#ffd875;">⚠️ OCR unavailable (${err.message}). Unclear cells use the closest shape — check them.</span>`);
+      for (const [r, c] of unsureCells) {
+        searchState.grid[r][c] = shape[r][c].m.letter || '';
+        searchState.confidence[r][c] = Math.round((shape[r][c].m.score || 0) * 100);
+      }
+      setProgress(null);
+      syncView();
+      say(`<span style="color:var(--accent-bright, #ffd875);">⚠ OCR unavailable (${esc(err.message)}). Unclear cells show best shape guess (highlighted).</span>`);
       return;
     }
     if (stale()) return;
 
-    const MAXDIM = 1200;
-    const scl = Math.min(1, MAXDIM / Math.max(iw0, ih0));
-    const iw = Math.round(iw0 * scl), ih = Math.round(ih0 * scl);
-    const workCanvas = document.createElement('canvas');
-    workCanvas.width = iw; workCanvas.height = ih;
-    workCanvas.getContext('2d').drawImage(img, 0, 0, iw, ih);
+    // Build working source canvas (either canonical aligned 440x440 upscaled to 880x880, or native image <= 1200)
+    let workCanvas;
+    if (aligned) {
+      workCanvas = document.createElement('canvas');
+      workCanvas.width = 880;
+      workCanvas.height = 880;
+      const wCtx = workCanvas.getContext('2d');
+      wCtx.imageSmoothingQuality = 'high';
+      wCtx.drawImage(evalRes.nCanvas, 0, 0, 880, 880);
+    } else {
+      const iw0 = img.naturalWidth || img.width;
+      const ih0 = img.naturalHeight || img.height;
+      const scl = Math.min(1, 1200 / Math.max(iw0, ih0));
+      workCanvas = document.createElement('canvas');
+      workCanvas.width = Math.round(iw0 * scl);
+      workCanvas.height = Math.round(ih0 * scl);
+      workCanvas.getContext('2d').drawImage(img, 0, 0, workCanvas.width, workCanvas.height);
+    }
+
+    const iw = workCanvas.width;
+    const ih = workCanvas.height;
     const { rowCenters, colCenters, cellW, cellH } = S.getSearchGrid(iw, ih);
-    const UPSCALE = 8, CROP = 0.90, PAD_PX = 24;
+    const UPSCALE = 8;
+    const CROP = 0.90;
+    const PAD_PX = 24;
+    let finished = 0;
 
     const readOne = async (r, c) => {
-      const cW = Math.round(cellW * CROP), cH = Math.round(cellH * CROP);
-      const sx = Math.max(0, Math.round(colCenters[c] - cW / 2)), sy = Math.max(0, Math.round(rowCenters[r] - cH / 2));
-      const sw = Math.min(iw - sx, cW), sh = Math.min(ih - sy, cH);
-      if (sw < 4 || sh < 4) return;
+      const cW = Math.round(cellW * CROP);
+      const cH = Math.round(cellH * CROP);
+      const sx = Math.max(0, Math.round(colCenters[c] - cW / 2));
+      const sy = Math.max(0, Math.round(rowCenters[r] - cH / 2));
+      const sw = Math.min(iw - sx, cW);
+      const sh = Math.min(ih - sy, cH);
+
+      if (sw < 4 || sh < 4) {
+        searchState.grid[r][c] = shape[r][c].m.letter || '';
+        searchState.confidence[r][c] = 0;
+        finished++;
+        return;
+      }
+
       const cellCanvas = document.createElement('canvas');
       const cellCtx = cellCanvas.getContext('2d');
       const padCanvas = document.createElement('canvas');
       const padCtx = padCanvas.getContext('2d');
-      cellCanvas.width = sw * UPSCALE; cellCanvas.height = sh * UPSCALE;
+      cellCanvas.width = sw * UPSCALE;
+      cellCanvas.height = sh * UPSCALE;
       cellCtx.imageSmoothingEnabled = true;
       cellCtx.imageSmoothingQuality = 'high';
-      const readCell = async (mode) => {
+
+      const preparePad = (mode) => {
         cellCtx.drawImage(workCanvas, sx, sy, sw, sh, 0, 0, cellCanvas.width, cellCanvas.height);
         S.preprocessCellCanvas(cellCtx, cellCanvas.width, cellCanvas.height, mode, 1);
         padCanvas.width = cellCanvas.width + PAD_PX * 2;
@@ -255,278 +436,134 @@
         padCtx.fillStyle = '#FFFFFF';
         padCtx.fillRect(0, 0, padCanvas.width, padCanvas.height);
         padCtx.drawImage(cellCanvas, PAD_PX, PAD_PX);
-        return S.recognizeCellConsensus(worker, padCanvas);
+        return padCanvas;
       };
-      let rec = await readCell('otsu');
+
+      // Fast path first (`recognizeCell` PSM 10/6), escalate to 4-mode consensus if low confidence
+      preparePad('otsu');
+      let rec = typeof S.recognizeCell === 'function'
+        ? await S.recognizeCell(worker, padCanvas)
+        : await S.recognizeCellConsensus(worker, padCanvas);
       if (stale()) return;
-      if (rec.letter === '?' || rec.confidence < 30) {
-        const retry = await readCell('adaptive');
+
+      if ((rec.letter === '?' || rec.confidence < 65) && typeof S.recognizeCellConsensus === 'function') {
+        const cons = await S.recognizeCellConsensus(worker, padCanvas);
         if (stale()) return;
-        if (retry.confidence > rec.confidence) rec = retry;
+        if (cons.letter !== '?' && cons.confidence >= rec.confidence) rec = cons;
       }
-      searchState.grid[r][c] = S.combineGlyphOcr(shape[r][c].f, shape[r][c].m, rec.letter, S.SEARCH_GLYPHS);
-      show();
+
+      if (rec.letter === '?' || rec.confidence < 40) {
+        preparePad('adaptive');
+        const retry = await S.recognizeCellConsensus(worker, padCanvas);
+        if (stale()) return;
+        if (retry.letter !== '?' && retry.confidence > rec.confidence) rec = retry;
+      }
+
+      const combined = S.combineGlyphOcr(shape[r][c].f, shape[r][c].m, rec.letter, S.SEARCH_GLYPHS);
+      searchState.grid[r][c] = combined === '?' ? '' : combined;
+      searchState.confidence[r][c] = combined === rec.letter ? rec.confidence : Math.round((shape[r][c].m.score || 0.5) * 100);
+
+      finished++;
+      setProgress(20 + Math.round((finished / unsureCells.length) * 80));
+      syncView();
     };
-    const jobs = [];
-    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (!shape[r][c].m.sure) jobs.push(readOne(r, c));
-    await Promise.all(jobs);
+
+    await Promise.all(unsureCells.map(([r, c]) => readOne(r, c)));
     if (stale()) return;
-    show();
-    const filled = searchState.grid.flat().filter(ch => ch && ch !== '?').length;
-    say(filled === 25
-      ? `<span style="color:#22c55e;">✓ Stage ${detectedStage}: ${25 - unsure} letters by shape, ${unsure} by OCR.</span>`
-      : `<span style="color:#ffd875;">⚠️ Read ${filled}/25 letters — fill in the empty cells.</span>`);
+
+    setProgress(null);
+    syncView();
+
+    const filled = searchState.grid.flat().filter((ch) => ch && ch !== '?' && ch !== '…').length;
+    const lowCount = searchState.confidence.flat().filter((cf) => cf < 65).length;
+    if (filled === 25 && lowCount === 0) {
+      say(`<span style="color:var(--green, #3ddc84);">✓ Complete${aligned ? ' (auto-aligned)' : ''}: ${25 - unsureCells.length} shape, ${unsureCells.length} OCR.</span>`);
+    } else if (filled === 25) {
+      say(`<span style="color:var(--accent-bright, #ffd875);">✓ Read 25/25 letters — check amber highlighted cell${lowCount > 1 ? 's' : ''}.</span>`);
+    } else {
+      say(`<span style="color:var(--accent-bright, #ffd875);">⚠ Read ${filled}/25 letters — fill any empty cells on the grid.</span>`);
+    }
   }
 
-  // ── Finding the words: bomb_boomed's solver (3–5 letters, all 8 directions) ──
+  // ── Word Search Solver ───────────────────────────────────────
   function solveSearch() {
-    const S = window.BombLogic.search;
-    const words = searchState.wordEntries.map(e => e.word).join(' ');
-    const { foundMatches } = S.solveWordSearch(searchState.grid, words);
-    const matches = foundMatches.map(m => {
-      const [r0, c0] = m.path[0], [r1, c1] = m.path[m.path.length - 1];
-      const dir = DIRS.find(d => d.dr === Math.sign(r1 - r0) && d.dc === Math.sign(c1 - c0)) || DIRS[3];
-      const entry = searchState.wordEntries.find(e => e.word === m.word) || { label: '', stage: 1 };
+    const S = window.BombLogic?.search;
+    if (!S) return;
+
+    const cleanGrid = searchState.grid.map((row) => row.map((ch) => (/^[A-Z]$/.test(ch) ? ch : '')));
+    const wordsStr = searchState.wordList.join(' ');
+    const { foundMatches, hitCells } = S.solveWordSearch(cleanGrid, wordsStr);
+
+    const matches = foundMatches.map((m) => {
+      const [r0, c0] = m.path[0];
+      const [r1, c1] = m.path[m.path.length - 1];
+      const dir = DIRS.find((d) => d.dr === Math.sign(r1 - r0) && d.dc === Math.sign(c1 - c0)) || DIRS[3];
       return {
-        word: m.word, label: entry.label, stage: entry.stage, isCurrentStage: entry.stage === searchState.stage,
-        dirName: dir.name, arrow: dir.arrow, startCoord: coord(r0, c0), endCoord: coord(r1, c1),
+        word: m.word,
+        revBoardStr: m.revBoardStr || m.word.split('').reverse().join(''),
+        isRev: Boolean(m.isRev),
+        dirName: dir.name,
+        arrow: dir.arrow,
+        startCoord: coord(r0, c0),
+        endCoord: coord(r1, c1),
         cells: m.path.map(([r, c]) => ({ r, c }))
       };
     });
-    matches.sort((a, b) => {
-      if (a.isCurrentStage && !b.isCurrentStage) return -1;
-      if (!a.isCurrentStage && b.isCurrentStage) return 1;
-      return b.word.length - a.word.length;
-    });
+
+    // Prefer longer words first, then alphabetical
+    matches.sort((a, b) => (b.word.length - a.word.length) || a.word.localeCompare(b.word));
+
     searchState.foundWords = matches;
-    searchState.selectedWordIndex = 0;
+    searchState.allHitCells = hitCells || new Set();
+    if (searchState.selectedWordIndex >= matches.length) searchState.selectedWordIndex = 0;
+
     renderAnswerCard();
     highlightSelectedWordOnGrid();
   }
 
-  // ── UI RENDERING & STYLES ─────────────────────────────────
+  // ── Styles ───────────────────────────────────────────────────
   function injectStyles() {
     if (document.getElementById('searchSolverStyles')) return;
-    const css = `
-    .sr-shell {
-      max-width: 1040px;
-      margin: 0 auto 30px;
-      background: #0d0f22;
-      border: 1.5px solid #202448;
-      border-radius: 18px;
-      padding: 24px;
-      color: #e2e8f0;
-      font-family: 'Inter', system-ui, sans-serif;
-      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-    }
-    .sr-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 20px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid #1c2042;
-    }
-    .sr-title {
-      font-family: 'Outfit', sans-serif;
-      font-size: 24px;
-      font-weight: 800;
-      color: #ffd875;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .sr-stage-pills {
-      display: flex;
-      gap: 6px;
-      background: #070814;
-      padding: 4px;
-      border-radius: 10px;
-      border: 1px solid #1c2042;
-    }
-    .sr-stage-btn {
-      background: transparent;
-      border: none;
-      color: #94a3b8;
-      font-weight: 800;
-      font-size: 12px;
-      padding: 6px 14px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .sr-stage-btn.active {
-      background: #ffd875;
-      color: #080914;
-      box-shadow: 0 0 10px rgba(255, 216, 117, 0.3);
-    }
-    .sr-layout {
-      display: grid;
-      grid-template-columns: 340px 1fr;
-      gap: 24px;
-      align-items: start;
-    }
-    @media (max-width: 860px) {
-      .sr-layout { grid-template-columns: 1fr; }
-    }
-    .sr-card {
-      background: #070814;
-      border: 1px solid #1c2042;
-      border-radius: 14px;
-      padding: 18px;
-    }
-    .sr-card-title {
-      font-family: 'Outfit', sans-serif;
-      font-size: 13px;
-      font-weight: 800;
-      color: #ffd875;
-      margin-bottom: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.8px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .sr-dropzone {
-      border: 2px dashed #343864;
-      border-radius: 12px;
-      padding: 22px 14px;
-      text-align: center;
-      cursor: pointer;
-      background: rgba(255, 255, 255, 0.015);
-      transition: all 0.2s;
-      margin-bottom: 14px;
-    }
-    .sr-dropzone:hover, .sr-dropzone.dragover {
-      border-color: #ffd875;
-      background: rgba(255, 216, 117, 0.06);
-    }
-    .sr-grid-container {
-      display: grid;
-      grid-template-columns: repeat(5, 52px);
-      grid-template-rows: repeat(5, 52px);
-      gap: 8px;
-      justify-content: center;
-      margin: 12px 0;
-    }
-    .sr-grid-cell {
-      width: 52px;
-      height: 52px;
-      background: #151833;
-      border: 2px solid #282d5c;
-      border-radius: 10px;
-      color: #fff;
-      font-family: 'Outfit', monospace, sans-serif;
-      font-size: 24px;
-      font-weight: 900;
-      text-align: center;
-      text-transform: uppercase;
-      outline: none;
-      transition: all 0.15s;
-    }
-    .sr-grid-cell:focus {
-      border-color: #ffd875;
-      box-shadow: 0 0 12px rgba(255, 216, 117, 0.3);
-      background: #1b2046;
-    }
-    .sr-grid-cell.highlight-start {
-      background: #2a220a !important;
-      border: 2.5px solid #ffd875 !important;
-      color: #ffd875 !important;
-      box-shadow: 0 0 16px rgba(255, 216, 117, 0.6) !important;
-      transform: scale(1.05);
-      z-index: 2;
-    }
-    .sr-grid-cell.highlight-word {
-      background: #064e3b !important;
-      border: 2.5px solid #22c55e !important;
-      color: #4ade80 !important;
-      box-shadow: 0 0 16px rgba(34, 197, 94, 0.5) !important;
-      transform: scale(1.05);
-      z-index: 2;
-    }
-    .sr-match-card {
-      background: #11142e;
-      border: 1.5px solid #222956;
-      border-radius: 12px;
-      padding: 14px 18px;
-      margin-bottom: 10px;
-      cursor: pointer;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      transition: all 0.15s;
-    }
-    .sr-match-card:hover {
-      border-color: #ffd875;
-      background: #171b3e;
-      transform: translateY(-1px);
-    }
-    .sr-match-card.selected {
-      background: rgba(34, 197, 94, 0.12);
-      border-color: #22c55e;
-      box-shadow: 0 0 18px rgba(34, 197, 94, 0.25);
-    }
-    .sr-word-badge {
-      font-size: 32px;
-      font-weight: 900;
-      color: #22c55e;
-      font-family: 'Outfit', monospace, sans-serif;
-      letter-spacing: 2px;
-    }
-    .sr-word-dir {
-      font-size: 15px;
-      font-weight: 800;
-      color: #ffd875;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .sr-textarea {
-      width: 100%;
-      background: #090a16;
-      border: 1px solid #222956;
-      color: #ffd875;
-      font-family: monospace;
-      font-size: 12px;
-      line-height: 1.5;
-      padding: 10px;
-      border-radius: 8px;
-      outline: none;
-      resize: vertical;
-      box-sizing: border-box;
-    }
-    .sr-textarea:focus {
-      border-color: #ffd875;
-    }
-    .sr-btn {
-      background: #1c2042;
-      border: 1px solid #343864;
-      color: #e2e8f0;
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    .sr-btn:hover {
-      background: #282e5c;
-      border-color: #ffd875;
-      color: #fff;
-    }
-    .sr-btn.primary {
-      background: #ffd875;
-      border-color: #ffd875;
-      color: #080914;
-      font-weight: 800;
-    }
-    `;
     const style = document.createElement('style');
     style.id = 'searchSolverStyles';
-    style.textContent = css;
+    style.textContent = `
+      .sr-shell { max-width: 1080px; margin: 0 auto 30px; background: var(--bg-card, #151924); border: 1px solid var(--border, #232938); border-radius: var(--radius-xl, 18px); padding: var(--pad-shell, 24px); color: var(--text, #e6ebf4); font-family: var(--font-sans, 'Inter', system-ui, sans-serif); box-shadow: var(--shadow-md, 0 12px 40px rgba(0,0,0,0.45)); }
+      .sr-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border, #232938); }
+      .sr-title { font-family: var(--font-display, 'Outfit', sans-serif); font-size: 24px; font-weight: 800; color: var(--accent-bright, #ffd875); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .sr-pill { font-family: var(--font-mono, monospace); font-size: 11.5px; font-weight: 700; color: var(--text-dim, #9aa6be); background: var(--bg-surface, #0e1119); padding: 3px 10px; border-radius: 99px; border: 1px solid var(--border, #232938); }
+      .sr-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .sr-layout { display: grid; grid-template-columns: minmax(0, 355px) minmax(0, 1fr); gap: 22px; align-items: start; }
+      .sr-layout > * { min-width: 0; }
+      @media (max-width: 860px) { .sr-layout { grid-template-columns: minmax(0, 1fr); } }
+      @media (max-width: 540px) { .sr-shell { padding: 14px; } }
+      .sr-card { background: var(--bg-surface, #0e1119); border: 1px solid var(--border, #232938); border-radius: 14px; padding: 16px; }
+      .sr-card-title { font-family: var(--font-mono, monospace); font-size: 12px; font-weight: 800; color: var(--accent-bright, #ffd875); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .sr-dropzone { border: 1.5px dashed var(--accent-border, rgba(245,197,66,0.42)); border-radius: 12px; padding: 20px 14px; text-align: center; cursor: pointer; background: var(--bg-card, rgba(255,255,255,0.02)); transition: all 0.2s; margin-bottom: 12px; }
+      .sr-dropzone:hover, .sr-dropzone.dragover { border-color: var(--accent, #f5c542); background: var(--accent-dim, rgba(245,197,66,0.1)); }
+      .sr-progress-wrap { display: none; height: 4px; background: var(--border, #232938); border-radius: 99px; overflow: hidden; margin-bottom: 8px; }
+      .sr-progress-bar { height: 100%; width: 0%; background: var(--accent, #f5c542); transition: width 0.2s ease; }
+      .sr-grid-container { display: grid; grid-template-columns: repeat(5, 52px); grid-template-rows: repeat(5, 52px); gap: 7px; justify-content: center; margin: 12px 0; }
+      @media (max-width: 420px) {
+        .sr-grid-container { grid-template-columns: repeat(5, 44px); grid-template-rows: repeat(5, 44px); gap: 5px; }
+        .sr-grid-cell { width: 44px !important; height: 44px !important; font-size: 20px !important; }
+      }
+      .sr-grid-cell { width: 52px; height: 52px; background: var(--bg-input, #14182b); border: 2px solid var(--border-strong, #2c3354); border-radius: 10px; color: var(--text-strong, #fff); font-family: var(--font-display, 'Outfit', monospace); font-size: 24px; font-weight: 900; text-align: center; text-transform: uppercase; outline: none; transition: all 0.14s; padding: 0; }
+      .sr-grid-cell:focus { border-color: var(--accent, #f5c542); box-shadow: 0 0 0 3px var(--accent-dim, rgba(245,197,66,0.22)); }
+      .sr-grid-cell.low-conf { border-color: var(--accent, #f5c542); background: var(--accent-dim, rgba(245,197,66,0.12)); }
+      .sr-grid-cell.highlight-other { border-color: rgba(61, 220, 132, 0.45); background: rgba(61, 220, 132, 0.10); }
+      .sr-grid-cell.highlight-start { background: rgba(245, 197, 66, 0.22) !important; border: 2.5px solid var(--accent, #f5c542) !important; color: var(--accent-bright, #ffd875) !important; box-shadow: 0 0 14px rgba(245, 197, 66, 0.45) !important; transform: scale(1.05); z-index: 2; }
+      .sr-grid-cell.highlight-word { background: rgba(34, 197, 94, 0.22) !important; border: 2.5px solid var(--green, #22c55e) !important; color: var(--green, #4ade80) !important; box-shadow: 0 0 12px rgba(34, 197, 94, 0.35) !important; transform: scale(1.04); z-index: 2; }
+      .sr-match-card { background: var(--bg-card, #11142e); border: 1.5px solid var(--border, #222956); border-radius: 12px; padding: 12px 15px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; transition: all 0.15s; }
+      .sr-match-card:hover { border-color: var(--accent, #ffd875); transform: translateY(-1px); }
+      .sr-match-card.selected { background: var(--green-dim, rgba(34,197,94,0.12)); border-color: var(--green, #22c55e); box-shadow: 0 0 14px rgba(34,197,94,0.2); }
+      .sr-word-badge { font-size: 30px; font-weight: 900; color: var(--green, #22c55e); font-family: var(--font-display, 'Outfit', monospace); letter-spacing: 1.5px; }
+      .sr-textarea { width: 100%; background: var(--bg-input, #090a16); border: 1px solid var(--border-strong, #222956); color: var(--text-strong, #ffd875); font-family: var(--font-mono, monospace); font-size: 12px; line-height: 1.5; padding: 10px; border-radius: 8px; outline: none; resize: vertical; box-sizing: border-box; }
+      .sr-textarea:focus { border-color: var(--accent, #ffd875); }
+      .sr-btn { background: var(--bg-elevated, #1c2042); border: 1px solid var(--border-strong, #343864); color: var(--text, #e2e8f0); padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 12.5px; cursor: pointer; transition: all 0.15s; font-family: inherit; }
+      .sr-btn:hover { border-color: var(--accent, #ffd875); color: var(--accent-bright, #fff); }
+      .sr-btn.primary { background: var(--accent, #ffd875); border-color: var(--accent, #ffd875); color: #080914; font-weight: 800; }
+      .sr-btn.gold { background: var(--accent-dim, rgba(245,197,66,0.14)); border-color: var(--accent-border, rgba(245,197,66,0.45)); color: var(--accent-bright, #ffd875); }
+    `;
     document.head.appendChild(style);
   }
 
@@ -534,85 +571,74 @@
     const section = document.getElementById('searchSection');
     if (!section) return;
 
-    parseWordListText(searchState.rawWordsText);
+    refreshWordList(searchState.rawWordsText, false);
 
     section.innerHTML = `
       <div class="sr-shell">
         <div class="sr-head">
           <div class="sr-title">
-            <span>🔍</span> Search Solver
-            <span style="font-size:13px; font-weight:600; color:#94a3b8; background:#181b36; padding:3px 10px; border-radius:99px; border:1px solid #282d58;">
-              5×5 Grid · 8 Directions
-            </span>
+            <span>🔍</span> Word Search Solver
+            <span class="sr-pill">5×5 Grid · 8 Directions</span>
+            <span class="sr-pill" id="srWordCountPill">${searchState.wordList.length} words</span>
           </div>
-
-          <!-- Stage Selection Pills -->
-          <div class="sr-stage-pills">
-            <span style="font-size:11px; font-weight:800; color:#64748b; padding:6px 6px; text-transform:uppercase;">Stage:</span>
-            <button class="sr-stage-btn active" id="srStageBtn1" onclick="window.setSearchStage(1)">Stage 1</button>
-            <button class="sr-stage-btn" id="srStageBtn2" onclick="window.setSearchStage(2)">Stage 2</button>
-            <button class="sr-stage-btn" id="srStageBtn3" onclick="window.setSearchStage(3)">Stage 3</button>
+          <div class="sr-head-actions">
+            <button type="button" class="sr-btn" onclick="window.resetSearchGrid()">Clear</button>
+            <button type="button" class="sr-btn gold" onclick="window.loadSampleSearchGrid()">⚡ Sample</button>
+            <button type="button" class="sr-btn" onclick="window.resetSearchWords()">↻ Restore Words</button>
           </div>
         </div>
 
         <div class="sr-layout">
-          <!-- Left Column: Upload & Word Lists -->
           <div>
-            <!-- Image Dropzone -->
-            <div class="sr-card" style="margin-bottom:18px;">
+            <div class="sr-card" style="margin-bottom:16px;">
               <div class="sr-card-title">
                 <span>Upload / Paste Screenshot</span>
-                <button class="sr-btn" style="padding:4px 8px; font-size:11px;" onclick="window.resetSearchGrid()">Clear</button>
+                <button type="button" class="sr-btn" style="padding:3px 9px; font-size:11px;" onclick="window.resetSearchGrid()">Clear</button>
               </div>
 
               <div id="srDropzone" class="sr-dropzone" onclick="window.openSearchFileDialog()">
                 <input type="file" id="srFileInput" accept="image/*" style="display:none;" onchange="window.handleSearchFile(this)">
-                <div style="font-size:32px; margin-bottom:6px;">📷</div>
-                <div style="font-weight:700; font-size:14px; color:#fff; margin-bottom:2px;">Click to Upload Screenshot</div>
-                <div style="font-size:12px; color:#94a3b8;">or press <kbd style="background:#1e2246; padding:2px 6px; border-radius:4px; color:#ffd875;">Ctrl+V</kbd> anywhere to paste</div>
+                <div style="font-size:28px; margin-bottom:4px;">🔍</div>
+                <div style="font-weight:700; font-size:13.5px; color:var(--text-strong, #fff); margin-bottom:2px;">Click, drop or paste 5×5 Search screenshot</div>
+                <div style="font-size:12px; color:var(--text-dim, #94a3b8);">Supports full module cards &amp; cropped 5×5 grids · <kbd style="background:var(--bg-elevated, #1e2246); padding:1px 6px; border-radius:4px; color:var(--accent-bright, #ffd875);">Ctrl+V</kbd></div>
               </div>
 
-              <div id="srPreviewWrapper" style="display:none; text-align:center; margin-bottom:10px;">
-                <canvas id="searchImageCanvas" style="max-width:100%; border-radius:8px; border:1px solid #282d58; max-height:180px;"></canvas>
-                <div id="searchOcrPreviewLabel" style="font-size:11px; color:#94a3b8; margin-top:6px; display:none;">Enhanced OCR View:</div>
-                <canvas id="searchOcrPreviewCanvas" style="max-width:100%; border-radius:6px; border:1px solid #333; display:none; margin-top:4px;"></canvas>
-              </div>
+              <div id="srOcrProgressWrap" class="sr-progress-wrap"><div id="srOcrProgressBar" class="sr-progress-bar"></div></div>
+              <div id="searchOcrStatus" style="font-size:12.5px; font-weight:700; text-align:center; margin-bottom:8px;"></div>
 
-              <div id="searchOcrStatus" style="font-size:13px; font-weight:700; text-align:center;"></div>
+              <div id="srPreviewWrapper" style="display:none; text-align:center; margin-bottom:6px;">
+                <canvas id="searchImageCanvas" style="max-width:100%; border-radius:8px; border:1px solid var(--border, #282d58); max-height:170px;"></canvas>
+                <div id="searchOcrPreviewLabel" style="font-size:11px; color:var(--text-dim, #94a3b8); margin-top:6px; display:none;">Detected Grid Cells (amber = verify):</div>
+                <canvas id="searchOcrPreviewCanvas" style="max-width:100%; border-radius:6px; border:1px solid var(--border, #333); display:none; margin-top:4px;"></canvas>
+              </div>
             </div>
 
-            <!-- Possible Words / Manual Stage Wordlists Input (Like Password Module) -->
             <div class="sr-card">
               <div class="sr-card-title">
-                <span>Possible Words List</span>
-                <button class="sr-btn" style="padding:4px 8px; font-size:11px;" onclick="window.resetSearchWords()">Reset Words</button>
+                <span>Target Word Bank</span>
+                <button type="button" class="sr-btn" style="padding:3px 9px; font-size:11px;" onclick="window.resetSearchWords()">Reset Default</button>
               </div>
-              <div style="font-size:11px; color:#94a3b8; margin-bottom:8px;">
-                Paste or edit current stage words below (Search #1 & #2 preloaded):
+              <div style="font-size:11.5px; color:var(--text-dim, #94a3b8); margin-bottom:8px;">
+                Auto-saved &amp; synced in rooms. Edit or paste custom words anytime:
               </div>
-              <textarea id="searchWordsTextarea" class="sr-textarea" rows="8" oninput="window.handleWordsTextareaChange(this)">${searchState.rawWordsText}</textarea>
+              <textarea id="searchWordsTextarea" class="sr-textarea" rows="7" spellcheck="false" oninput="window.handleWordsTextareaChange(this)">${esc(searchState.rawWordsText)}</textarea>
             </div>
           </div>
 
-          <!-- Right Column: Answer Display & 5x5 Grid -->
           <div>
-            <!-- Answer Card -->
-            <div id="searchAnswerContainer" style="margin-bottom:18px;"></div>
+            <div id="searchAnswerContainer" style="margin-bottom:16px;"></div>
 
-            <!-- 5x5 Grid Board -->
             <div class="sr-card" style="text-align:center;">
-              <div class="sr-card-title" style="justify-content:center; gap:10px;">
+              <div class="sr-card-title" style="justify-content:center;">
                 <span>5×5 Letter Grid</span>
               </div>
-              <div style="font-size:12px; color:#94a3b8; margin-bottom:10px;">
-                Automatically filled by OCR or type letters directly:
+              <div style="font-size:12px; color:var(--text-dim, #94a3b8); margin-bottom:8px;">
+                Type any cell, paste 25 letters directly, or drop a screenshot anywhere in this card:
               </div>
-
               <div class="sr-grid-container" id="srGridWrapper"></div>
-
-              <div style="margin-top:14px; display:flex; justify-content:center; gap:10px;">
-                <button class="sr-btn primary" onclick="window.solveSearchManual()">⚡ Find Words</button>
-                <button class="sr-btn" onclick="window.clearSearchLetters()">Clear Letters</button>
+              <div style="margin-top:12px; display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="sr-btn primary" onclick="window.solveSearchManual()">⚡ Find Words</button>
+                <button type="button" class="sr-btn" onclick="window.clearSearchLetters()">Clear Letters</button>
               </div>
             </div>
           </div>
@@ -628,35 +654,35 @@
 
   function setupDropzone() {
     const dropzone = document.getElementById('srDropzone');
-    if (!dropzone) return;
+    if (!dropzone || dropzone.dataset.srDropReady) return;
+    dropzone.dataset.srDropReady = '1';
 
     dropzone.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropzone.classList.add('dragover');
     });
-
     dropzone.addEventListener('dragleave', () => {
       dropzone.classList.remove('dragover');
     });
-
     dropzone.addEventListener('drop', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       dropzone.classList.remove('dragover');
-      const file = [...(e.dataTransfer?.files || [])].find(f => f.type.startsWith('image/'));
+      const file = [...(e.dataTransfer?.files || [])].find((f) => !f.type || f.type.startsWith('image/'));
       if (file) processSearchImageFile(file);
     });
   }
 
   function setupGlobalPaste() {
+    if (window.__searchPasteWired) return;
+    window.__searchPasteWired = true;
     document.addEventListener('paste', (e) => {
       const section = document.getElementById('searchSection');
       if (!section || !section.classList.contains('active')) return;
-
       const items = e.clipboardData && e.clipboardData.items;
       if (!items) return;
-
       for (const item of items) {
-        if (item.type.startsWith('image/')) {
+        if (item.type && item.type.startsWith('image/')) {
           e.preventDefault();
           const file = item.getAsFile();
           if (file) processSearchImageFile(file);
@@ -672,17 +698,14 @@
       const img = new Image();
       img.onload = () => {
         searchState.image = img;
-
         const previewWrapper = document.getElementById('srPreviewWrapper');
         const canvas = document.getElementById('searchImageCanvas');
         if (previewWrapper && canvas) {
           previewWrapper.style.display = 'block';
-          canvas.width = img.width;
-          canvas.height = img.height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          canvas.getContext('2d').drawImage(img, 0, 0);
         }
-
         runOcrOnSearchImage();
       };
       img.src = e.target.result;
@@ -693,14 +716,11 @@
   function renderGridInputs() {
     const wrapper = document.getElementById('srGridWrapper');
     if (!wrapper) return;
-
     let html = '';
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 5; c++) {
         const val = searchState.grid[r][c] || '';
-        html += `
-          <input type="text" class="sr-grid-cell" id="srCell-${r}-${c}" data-r="${r}" data-c="${c}" maxlength="1" value="${val}" autocomplete="off" spellcheck="false" oninput="window.handleCellInput(this, ${r}, ${c})" onkeydown="window.handleCellKey(event, ${r}, ${c})">
-        `;
+        html += `<input type="text" class="sr-grid-cell" id="srCell-${r}-${c}" data-r="${r}" data-c="${c}" value="${esc(val)}" autocomplete="off" spellcheck="false" onfocus="this.select()" oninput="window.handleCellInput(this, ${r}, ${c})" onkeydown="window.handleCellKey(event, ${r}, ${c})" onpaste="window.handleSearchCellPaste(event, ${r}, ${c})">`;
       }
     }
     wrapper.innerHTML = html;
@@ -710,7 +730,12 @@
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 5; c++) {
         const el = document.getElementById(`srCell-${r}-${c}`);
-        if (el) el.value = searchState.grid[r][c] || '';
+        if (!el) continue;
+        const val = searchState.grid[r][c] || '';
+        if (el.value !== val) el.value = val;
+        const conf = searchState.confidence[r][c];
+        const isLow = conf < 65 || val === '…' || val === '?';
+        el.classList.toggle('low-conf', Boolean(isLow));
       }
     }
   }
@@ -720,12 +745,11 @@
     if (!container) return;
 
     const matches = searchState.foundWords;
-
-    if (!matches || matches.length === 0) {
+    if (!matches || !matches.length) {
       container.innerHTML = `
-        <div style="background:rgba(255,216,117,0.06); border:1.5px solid #282d58; border-radius:14px; padding:18px; text-align:center; color:#94a3b8;">
-          <div style="font-size:16px; font-weight:700; color:#ffd875; margin-bottom:4px;">No words found yet</div>
-          <div style="font-size:12px;">Upload a screenshot or verify letters and word list.</div>
+        <div style="background:var(--accent-dim, rgba(255,216,117,0.06)); border:1px solid var(--border-strong, #282d58); border-radius:14px; padding:18px; text-align:center; color:var(--text-dim, #94a3b8);">
+          <div style="font-size:15.5px; font-weight:700; color:var(--accent-bright, #ffd875); margin-bottom:4px;">No words matched yet</div>
+          <div style="font-size:12px;">Drop/paste a Word Search screenshot or type letters in the 5×5 grid.</div>
         </div>
       `;
       return;
@@ -733,35 +757,35 @@
 
     const selectedIdx = Math.min(searchState.selectedWordIndex, matches.length - 1);
     const primary = matches[selectedIdx];
-    // every word found, once each (bomb_boomed copies them all, space-separated)
-    const uniq = [...new Set(matches.map(m => m.word))];
+    const uniq = [...new Set(matches.map((m) => m.word))];
     const allWords = uniq.join(' ');
+    const revTag = primary.isRev && primary.revBoardStr !== primary.word ? ` (${primary.revBoardStr})` : '';
 
     let html = `
-      <div style="background:linear-gradient(135deg, rgba(34,197,94,0.14) 0%, rgba(16,185,129,0.06) 100%); border:2px solid #22c55e; border-radius:16px; padding:20px; box-shadow:0 0 30px rgba(34,197,94,0.2); margin-bottom:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
-          <div style="font-size:11px; font-weight:800; color:#ffd875; letter-spacing:1.5px; text-transform:uppercase;">
-            ${primary.isCurrentStage ? '★ CURRENT STAGE WORD TO SUBMIT' : 'MATCHED WORD'}
+      <div style="background:var(--green-dim, rgba(34,197,94,0.12)); border:2px solid var(--green, #22c55e); border-radius:16px; padding:18px; margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+          <div style="font-size:11px; font-weight:800; color:var(--accent-bright, #ffd875); letter-spacing:1.2px; text-transform:uppercase;">
+            FOUND ${uniq.length} WORD${uniq.length === 1 ? '' : 'S'} (${searchState.wordList.length} IN BANK)
           </div>
-          <span style="font-size:12px; font-weight:700; color:#cbd5e1; background:#112d22; padding:3px 10px; border-radius:6px; border:1px solid #22c55e;">
-            ${primary.label}
+          <span style="font-size:11.5px; font-weight:700; color:var(--text-strong, #fff); background:var(--bg-surface, #0e1119); padding:3px 10px; border-radius:6px; border:1px solid var(--green-border, rgba(34,197,94,0.45));">
+            ${primary.startCoord} ${primary.arrow} ${primary.endCoord}
           </span>
         </div>
 
-        <div style="display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:14px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
           <div>
-            <div class="sr-word-badge">${primary.word}</div>
-            <div style="font-size:15px; font-weight:700; color:#cbd5e1; margin-top:4px;">
-              Starts at <strong style="color:#ffd875; text-decoration:underline; font-size:17px;">${primary.startCoord}</strong>
-              ➔ Goes <span style="color:#22c55e; font-weight:800; font-size:17px;">${primary.dirName} ${primary.arrow}</span>
-              ➔ Ends at <strong style="color:#ffd875; text-decoration:underline;">${primary.endCoord}</strong>
+            <div class="sr-word-badge">${esc(primary.word)}${revTag ? `<span style="font-size:16px; color:var(--text-dim); margin-left:8px;">${esc(revTag)}</span>` : ''}</div>
+            <div style="font-size:14px; font-weight:700; color:var(--text, #cbd5e1); margin-top:2px;">
+              Starts <strong style="color:var(--accent-bright, #ffd875);">${primary.startCoord}</strong>
+              ➔ <span style="color:var(--green, #22c55e); font-weight:800;">${primary.dirName} ${primary.arrow}</span>
+              ➔ Ends <strong style="color:var(--accent-bright, #ffd875);">${primary.endCoord}</strong>
             </div>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="sr-btn" style="background:#133824; border-color:#22c55e; color:#4ade80; font-weight:800; padding:10px 16px;" onclick="navigator.clipboard.writeText('${allWords}'); this.textContent='✓ Copied!'; setTimeout(()=>this.textContent='📋 Copy All (${uniq.length})', 1500);" title="${allWords}">
+            <button type="button" class="sr-btn primary" onclick="window.copySearchValue(this, '${esc(allWords)}', '📋 Copy All (${uniq.length})')" title="${esc(allWords)}">
               📋 Copy All (${uniq.length})
             </button>
-            <button class="sr-btn" style="padding:10px 16px;" onclick="navigator.clipboard.writeText('${primary.word}'); this.textContent='✓ Copied!'; setTimeout(()=>this.textContent='📋 Copy Word', 1500);">
+            <button type="button" class="sr-btn" onclick="window.copySearchValue(this, '${esc(primary.word)}', '📋 Copy Word')">
               📋 Copy Word
             </button>
           </div>
@@ -769,36 +793,29 @@
       </div>
     `;
 
-    // If multiple words found, list all of them
     if (matches.length > 1) {
       html += `
-        <div style="margin-top:12px;">
-          <div style="font-size:12px; font-weight:800; color:#ffd875; text-transform:uppercase; letter-spacing:0.8px; margin-bottom:8px;">
-            All Matched Words (${matches.length} found):
-          </div>
-          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px;">
-      `;
-
-      matches.forEach((m, idx) => {
-        const isSel = idx === selectedIdx;
-        html += `
-          <div class="sr-match-card ${isSel ? 'selected' : ''}" onclick="window.selectMatchedWord(${idx})">
-            <div>
-              <div style="font-size:20px; font-weight:900; color:${isSel ? '#22c55e' : '#fff'}; font-family:'Outfit', monospace;">
-                ${m.word}
+        <div style="font-size:11.5px; font-weight:800; color:var(--accent-bright, #ffd875); text-transform:uppercase; letter-spacing:0.8px; margin-bottom:8px;">
+          All Matched Words (${matches.length} hits — click to highlight path):
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(195px, 1fr)); gap:8px;">
+          ${matches.map((m, idx) => {
+            const isSel = idx === selectedIdx;
+            const rTag = m.isRev && m.revBoardStr !== m.word ? ` (${m.revBoardStr})` : '';
+            return `
+              <div class="sr-match-card ${isSel ? 'selected' : ''}" onclick="window.selectMatchedWord(${idx})">
+                <div style="min-width:0;">
+                  <div style="font-size:18px; font-weight:900; color:${isSel ? 'var(--green, #22c55e)' : 'var(--text-strong, #fff)'}; font-family:var(--font-display, 'Outfit', monospace);">
+                    ${esc(m.word)}<span style="font-size:11px; color:var(--text-dim); font-weight:600;">${esc(rTag)}</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--text-dim, #94a3b8);">${m.word.length} letters · ${m.dirName}</div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <div style="font-size:13px; font-weight:800; color:var(--accent-bright, #ffd875);">${m.startCoord} ${m.arrow}</div>
+                </div>
               </div>
-              <div style="font-size:11px; color:#94a3b8;">${m.label}</div>
-            </div>
-            <div style="text-align:right;">
-              <div style="font-size:13px; font-weight:800; color:#ffd875;">${m.startCoord} ${m.arrow}</div>
-              <div style="font-size:10px; color:#64748b;">${m.dirName}</div>
-            </div>
-          </div>
-        `;
-      });
-
-      html += `
-          </div>
+            `;
+          }).join('')}
         </div>
       `;
     }
@@ -807,122 +824,134 @@
   }
 
   function highlightSelectedWordOnGrid() {
-    // Clear all previous highlights
-    document.querySelectorAll('.sr-grid-cell').forEach(cell => {
-      cell.classList.remove('highlight-start', 'highlight-word');
+    document.querySelectorAll('.sr-grid-cell').forEach((cell) => {
+      cell.classList.remove('highlight-start', 'highlight-word', 'highlight-other');
     });
+
+    if (searchState.allHitCells && searchState.allHitCells.size) {
+      searchState.allHitCells.forEach((key) => {
+        const [r, c] = key.split('_');
+        document.getElementById(`srCell-${r}-${c}`)?.classList.add('highlight-other');
+      });
+    }
 
     const matches = searchState.foundWords;
-    if (!matches || matches.length === 0) return;
-
+    if (!matches || !matches.length) return;
     const selectedIdx = Math.min(searchState.selectedWordIndex, matches.length - 1);
     const selected = matches[selectedIdx];
-
     selected.cells.forEach((pos, i) => {
-      const cellEl = document.getElementById(`srCell-${pos.r}-${pos.c}`);
-      if (cellEl) {
-        if (i === 0) {
-          cellEl.classList.add('highlight-start');
-        } else {
-          cellEl.classList.add('highlight-word');
-        }
-      }
+      const el = document.getElementById(`srCell-${pos.r}-${pos.c}`);
+      if (!el) return;
+      el.classList.remove('highlight-other');
+      el.classList.add(i === 0 ? 'highlight-start' : 'highlight-word');
     });
   }
 
-  function updateStageButtons() {
-    for (let s = 1; s <= 3; s++) {
-      const btn = document.getElementById(`srStageBtn${s}`);
-      if (btn) {
-        btn.classList.toggle('active', s === searchState.stage);
-      }
-    }
-  }
+  // ── Global Controllers ───────────────────────────────────────
+  window.openSearchFileDialog = () => document.getElementById('srFileInput')?.click();
 
-  // ── GLOBAL CONTROLLER FUNCTIONS ───────────────────────────
-  window.openSearchFileDialog = function() {
-    const input = document.getElementById('srFileInput');
-    if (input) input.click();
-  };
-
-  window.handleSearchFile = function(input) {
+  window.handleSearchFile = function (input) {
     const file = input.files && input.files[0];
     if (file) processSearchImageFile(file);
     input.value = '';
   };
 
-  window.setSearchStage = function(s) {
-    searchState.stage = s;
-    updateStageButtons();
+  window.handleWordsTextareaChange = function (textarea) {
+    refreshWordList(textarea.value, true);
     solveSearch();
   };
 
-  window.handleWordsTextareaChange = function(textarea) {
-    parseWordListText(textarea.value);
-    solveSearch();
-  };
-
-  window.resetSearchWords = function() {
+  window.resetSearchWords = function () {
+    const def = defaultWordsText();
     const textarea = document.getElementById('searchWordsTextarea');
-    if (textarea) textarea.value = DEFAULT_WORDS_TEXT;
-    parseWordListText(DEFAULT_WORDS_TEXT);
+    if (textarea) textarea.value = def;
+    refreshWordList(def, true);
     solveSearch();
+    window.BombUI?.toast(`Restored ${searchState.wordList.length} default words`, 'ok', 1800);
   };
 
-  window.selectMatchedWord = function(idx) {
+  window.loadSampleSearchGrid = function () {
+    const idx = searchState.sampleIndex % SAMPLE_GRIDS.length;
+    searchState.sampleIndex = (idx + 1) % SAMPLE_GRIDS.length;
+    searchState.runId++;
+    searchState.grid = SAMPLE_GRIDS[idx].map((row) => [...row]);
+    searchState.confidence = Array.from({ length: 5 }, () => Array(5).fill(100));
+    setProgress(null);
+    updateGridInputs();
+    solveSearch();
+    window.BombUI?.toast(`Loaded sample grid #${idx + 1}`, 'info', 1600);
+  };
+
+  window.selectMatchedWord = function (idx) {
     searchState.selectedWordIndex = idx;
     renderAnswerCard();
     highlightSelectedWordOnGrid();
   };
 
-  window.handleCellInput = function(input, r, c) {
-    const val = input.value.toUpperCase().replace(/[^A-Z]/g, '');
-    input.value = val;
-    searchState.grid[r][c] = val;
+  window.handleCellInput = function (input, r, c) {
+    const clean = input.value.toUpperCase().replace(/[^A-Z]/g, '');
+    const ch = clean.slice(-1);
+    input.value = ch;
+    searchState.grid[r][c] = ch;
+    searchState.confidence[r][c] = 100;
+    input.classList.remove('low-conf');
 
-    // Move to next cell
-    if (val) {
-      if (c < 4) {
-        const next = document.getElementById(`srCell-${r}-${c+1}`);
-        if (next) next.focus();
-      } else if (r < 4) {
-        const next = document.getElementById(`srCell-${r+1}-0`);
-        if (next) next.focus();
-      }
+    if (ch) {
+      if (c < 4) document.getElementById(`srCell-${r}-${c + 1}`)?.focus();
+      else if (r < 4) document.getElementById(`srCell-${r + 1}-0`)?.focus();
     }
     solveSearch();
   };
 
-  window.handleCellKey = function(e, r, c) {
-    if (e.key === 'Backspace' && !e.target.value) {
-      if (c > 0) {
-        const prev = document.getElementById(`srCell-${r}-${c-1}`);
-        if (prev) prev.focus();
-      } else if (r > 0) {
-        const prev = document.getElementById(`srCell-${r-1}-4`);
-        if (prev) prev.focus();
+  window.handleSearchCellPaste = function (e, r, c) {
+    const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    const letters = text.toUpperCase().replace(/[^A-Z]/g, '');
+    if (!letters || letters.length <= 1) return; // let normal single-letter paste happen
+    e.preventDefault();
+    let idx = 0;
+    for (let pr = r; pr < 5 && idx < letters.length; pr++) {
+      const startC = pr === r ? c : 0;
+      for (let pc = startC; pc < 5 && idx < letters.length; pc++) {
+        searchState.grid[pr][pc] = letters[idx++];
+        searchState.confidence[pr][pc] = 100;
       }
-    } else if (e.key === 'ArrowRight' && c < 4) {
-      document.getElementById(`srCell-${r}-${c+1}`)?.focus();
-    } else if (e.key === 'ArrowLeft' && c > 0) {
-      document.getElementById(`srCell-${r}-${c-1}`)?.focus();
-    } else if (e.key === 'ArrowDown' && r < 4) {
-      document.getElementById(`srCell-${r+1}-${c}`)?.focus();
-    } else if (e.key === 'ArrowUp' && r > 0) {
-      document.getElementById(`srCell-${r-1}-${c}`)?.focus();
     }
-  };
-
-  window.clearSearchLetters = function() {
-    searchState.grid = Array.from({ length: 5 }, () => Array(5).fill(''));
     updateGridInputs();
     solveSearch();
   };
 
-  window.resetSearchGrid = function() {
+  window.handleCellKey = function (e, r, c) {
+    if (e.key === 'Backspace' && !e.target.value) {
+      if (c > 0) document.getElementById(`srCell-${r}-${c - 1}`)?.focus();
+      else if (r > 0) document.getElementById(`srCell-${r - 1}-4`)?.focus();
+    } else if (e.key === 'ArrowRight' && c < 4) {
+      document.getElementById(`srCell-${r}-${c + 1}`)?.focus();
+    } else if (e.key === 'ArrowLeft' && c > 0) {
+      document.getElementById(`srCell-${r}-${c - 1}`)?.focus();
+    } else if (e.key === 'ArrowDown' && r < 4) {
+      document.getElementById(`srCell-${r + 1}-${c}`)?.focus();
+    } else if (e.key === 'ArrowUp' && r > 0) {
+      document.getElementById(`srCell-${r - 1}-${c}`)?.focus();
+    }
+  };
+
+  window.clearSearchLetters = function () {
+    searchState.runId++;
     searchState.grid = Array.from({ length: 5 }, () => Array(5).fill(''));
+    searchState.confidence = Array.from({ length: 5 }, () => Array(5).fill(100));
+    setProgress(null);
+    updateGridInputs();
+    solveSearch();
+  };
+
+  window.resetSearchGrid = function () {
+    searchState.runId++;
+    searchState.grid = Array.from({ length: 5 }, () => Array(5).fill(''));
+    searchState.confidence = Array.from({ length: 5 }, () => Array(5).fill(100));
     searchState.foundWords = [];
+    searchState.allHitCells = new Set();
     searchState.image = null;
+    setProgress(null);
 
     const preview = document.getElementById('srPreviewWrapper');
     if (preview) preview.style.display = 'none';
@@ -931,17 +960,33 @@
 
     updateGridInputs();
     renderAnswerCard();
+    highlightSelectedWordOnGrid();
   };
 
-  window.solveSearchManual = function() {
+  window.copySearchValue = function (btn, text, origLabel) {
+    if (!text) return;
+    if (window.ModuleKit && typeof window.ModuleKit.copyText === 'function') {
+      window.ModuleKit.copyText(text, btn, origLabel);
+      return;
+    }
+    const done = () => {
+      if (!btn) return;
+      btn.textContent = '✓ Copied!';
+      setTimeout(() => { btn.textContent = origLabel; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {});
+    }
+  };
+
+  window.solveSearchManual = function () {
     solveSearch();
   };
 
-  window.initSearchModule = function() {
+  window.initSearchModule = function () {
     injectStyles();
     renderUI();
     searchState.initialized = true;
     try { window.BombLogic?.search?.preWarmOCR?.(); } catch {}
   };
-
 })();

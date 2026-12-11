@@ -38,6 +38,9 @@ async function testRegistryIntegrity() {
   }
   assert.ok(fuzzyScore(BY_SECTION.whosSection, 'wof') > 0, 'Fuzzy alias wof failed');
   assert.ok(fuzzyScore(BY_SECTION.complexWiresSection, 'cw') > 0, 'Fuzzy alias cw failed');
+  assert.ok(fuzzyScore(BY_SECTION.bluescreenSection, 'blue screen') > 0, 'Multi-word fuzzy match failed for Bluescreen');
+  assert.ok(fuzzyScore(BY_SECTION.morseSection, 'morse gif') > 0, 'Multi-token fuzzy match failed for Morse GIF');
+  assert.ok(fuzzyScore(BY_SECTION.searchSection, 'word 5x5') > 0, 'Multi-token fuzzy match failed for Word Search');
   console.log(`✓ Registry integrity passed (${MODULES.length} sections verified in solver.html)`);
 }
 
@@ -464,11 +467,121 @@ async function testUiAndDragDropContracts() {
   console.log('✓ UI clearance, mobile rules & intelligent drag-drop contracts passed');
 }
 
+async function testBluescreenAndSearch() {
+  global.window = {};
+  delete global.document;
+  require(path.join(ROOT, 'bomb-logic.js'));
+  require(path.join(ROOT, 'bluescreen-module.js'));
+  require(path.join(ROOT, 'search-module.js'));
+
+  const BS = global.window.BluescreenSolver;
+  assert.ok(BS, 'BluescreenSolver must be exported');
+
+  // Crash message parsing
+  assert.deepStrictEqual(BS.parseCrashMessage(BS.SAMPLE_MESSAGE), { error: '8136', disarmed: 1, armed: 7, serial: null });
+  assert.deepStrictEqual(BS.parseCrashMessage('error 0507. 7 armed modules and 4 disarmed modules. Serial: ab3c7'), {
+    error: '0507', disarmed: 4, armed: 7, serial: 'AB3C7'
+  });
+
+  // Rules & negative wrap
+  const r1 = BS.solveBluescreen({ error: '8136', armed: 4, disarmed: 5, serial: 'AB3C7' });
+  assert.strictEqual(r1.total, 31);
+  assert.strictEqual(r1.position, 1);
+
+  const rWrap = BS.solveBluescreen({ error: '0001', armed: 3, disarmed: 4, serial: 'XYZ7' });
+  assert.strictEqual(rWrap.total, -2);
+  assert.strictEqual(rWrap.count, 2);
+  assert.strictEqual(rWrap.wraps, 1);
+  assert.strictEqual(rWrap.position, 2);
+
+  const rOne = BS.solveBluescreen({ error: '8136', armed: 7, disarmed: 1, serial: '' });
+  assert.strictEqual(rOne.ok, true);
+  assert.strictEqual(rOne.position, 1);
+
+  // Countable modules & duplicate numbering
+  const cards = BS.countableModules(['Piano', 'Bluescreen', 'Breaker', 'Maze', 'Piano', 'Timer', '']);
+  assert.deepStrictEqual(cards.map(BS.moduleLabel), ['Piano #1', 'Maze', 'Piano #2']);
+  assert.deepStrictEqual(cards.map((c) => c.slot), [1, 4, 5]);
+
+  // Vision: synthetic blue screen + 4 white digit boxes
+  const bw = 120, bh = 120;
+  const bsData = new Uint8ClampedArray(bw * bh * 4);
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const idx = (y * bw + x) * 4;
+      const inBlue = x >= 10 && x <= 109 && y >= 10 && y <= 109;
+      let isDigit = false;
+      if (y >= 72 && y <= 88) {
+        for (let k = 0; k < 4; k++) {
+          const dx = 45 + k * 14;
+          if (x >= dx && x <= dx + 8 && (x === dx || x === dx + 8 || y === 72 || y === 88)) isDigit = true;
+        }
+      }
+      if (isDigit) {
+        bsData[idx] = 245; bsData[idx + 1] = 246; bsData[idx + 2] = 252; bsData[idx + 3] = 255;
+      } else if (inBlue) {
+        bsData[idx] = 25; bsData[idx + 1] = 85; bsData[idx + 2] = 215; bsData[idx + 3] = 255;
+      } else {
+        bsData[idx] = 25; bsData[idx + 1] = 25; bsData[idx + 2] = 35; bsData[idx + 3] = 255;
+      }
+    }
+  }
+  const loc = BS.locateErrorNumber({ data: bsData, width: bw, height: bh });
+  assert.ok(loc.glyphs && loc.glyphs.length === 4, 'locateErrorNumber should detect 4 digit shapes');
+  const noBlue = BS.locateErrorNumber({ data: new Uint8ClampedArray(80 * 80 * 4).fill(40), width: 80, height: 80 });
+  assert.ok(noBlue.reason, 'Non-blue image must return helpful reason');
+
+  // Word Search helper: wordlist parser & cropped auto-grid detection
+  const SH = global.window.SearchHelper;
+  assert.deepStrictEqual(SH.parseSearchWordList('able, ACID; Able\nzoom 12 toolongword'), ['ABLE', 'ACID', 'ZOOM']);
+
+  // Synthetic cropped 5x5 grid image (200x200 with white glyphs inside 40px cells)
+  const sw = 200, sh = 200;
+  const srData = new Uint8ClampedArray(sw * sh * 4);
+  for (let i = 0; i < srData.length; i += 4) {
+    srData[i] = 22; srData[i + 1] = 26; srData[i + 2] = 40; srData[i + 3] = 255;
+  }
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const cx = 20 + c * 40;
+      const cy = 20 + r * 40;
+      for (let y = cy - 9; y <= cy + 9; y++) {
+        for (let x = cx - 6; x <= cx + 6; x++) {
+          // Hollow O-shaped glyph (4px stroke)
+          if (Math.abs(x - cx) >= 3 || Math.abs(y - cy) >= 6) {
+            const idx = (y * sw + x) * 4;
+            srData[idx] = 240; srData[idx + 1] = 240; srData[idx + 2] = 245; srData[idx + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+  const autoGrid = SH.detectAutoGridBounds(srData, sw, sh);
+  assert.ok(autoGrid, 'detectAutoGridBounds should detect cropped 5x5 grid');
+  assert.ok(Math.abs(autoGrid.pitch - 40) < 4, `Expected pitch ~40, got ${autoGrid.pitch}`);
+
+  // Word Search solver check (including reversed / diagonal words)
+  const solved = global.window.BombLogic.search.solveWordSearch(
+    [['B','E','S','T','X'],['I','X','X','X','X'],['R','X','X','X','X'],['D','X','X','X','X'],['X','X','X','X','X']],
+    global.window.BombLogic.search.MASTER_SEARCH_WORDS
+  );
+  assert.deepStrictEqual(solved.uniqueWords.sort(), ['BEST', 'BIRD']);
+
+  // Integration wiring checks
+  const ddSrc = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  assert.ok(ddSrc.includes("case 'bluescreenSection':") && ddSrc.includes('bluescreenFileInput'), 'Missing dragdrop wiring for bluescreenSection');
+  const sbSrc = fs.readFileSync(path.join(ROOT, 'serial-bar.js'), 'utf8');
+  assert.ok(sbSrc.includes('bluescreenSerialInput'), 'Missing serial-bar wiring for Bluescreen');
+
+  console.log('✓ Bluescreen & upgraded Search tests passed');
+}
+
 (async () => {
   await testRegistryIntegrity();
   await testRoomsApi();
   await testClientCoreAndAutoJoin();
   await testUiAndDragDropContracts();
+  await testBluescreenAndSearch();
   console.log('\nAll automated checks passed!');
   process.exit(0);
 })().catch((err) => {
