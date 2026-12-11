@@ -762,8 +762,23 @@
     }
   });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initRoomAutoReconnect);
-  else initRoomAutoReconnect();
+  const IS_EMBED = (() => {
+    try { return new URLSearchParams(window.location?.search || '').get('embed') === '1'; } catch { return false; }
+  })();
+
+  if (IS_EMBED) {
+    window.addEventListener('storage', (ev) => {
+      if (!ev.key) return;
+      if (ev.key === 'ktane_bomb_serial' && typeof window.__bombSyncSerialFields === 'function') {
+        window.__bombSyncSerialFields();
+      } else if (/^ktane_(knobs|wireseq|circuit|astro|hangman|piano|simons)/.test(ev.key)) {
+        try { window.dispatchEvent(new CustomEvent('ktane:manuals-synced', { detail: { labels: [ev.key], state: {} } })); } catch {}
+      }
+    });
+  } else {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initRoomAutoReconnect);
+    else initRoomAutoReconnect();
+  }
 
   window.BombRooms = {
     getStatus,

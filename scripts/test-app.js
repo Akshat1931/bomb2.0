@@ -137,9 +137,11 @@ async function testRoomsApi() {
 async function testClientCoreAndAutoJoin() {
   const noop = () => {};
   const els = new Map();
-  const makeEl = (id) => {
+  const makeEl = (initId) => {
+    let _id = initId || '';
     const obj = {
-      id,
+      get id() { return _id; },
+      set id(v) { _id = v; if (v) els.set(v, obj); },
       classList: {
         _set: new Set(),
         toggle(c, force) { if (force === undefined) { this._set.has(c) ? this._set.delete(c) : this._set.add(c); } else if (force) this._set.add(c); else this._set.delete(c); },
@@ -160,18 +162,20 @@ async function testClientCoreAndAutoJoin() {
       children: [],
       get firstElementChild() { return this.children[0] || null; },
       lastElementChild: {},
+      dataset: {},
       style: {},
       value: '',
       innerHTML: '',
       textContent: ''
     };
-    if (id) els.set(id, obj);
+    if (_id) els.set(_id, obj);
     return obj;
   };
   ['roomBackdrop', 'roomModalBody', 'tbRoomBtn', 'serialBarInput',
     'roomCreateBtn', 'roomJoinBtn', 'roomDisplayNameInput', 'roomJoinCodeInput',
     'roomCopyInviteBtn', 'roomPushNowBtn', 'roomRenameBtn', 'roomRenameInput',
-    'roomAutoSyncChk', 'roomLeaveBtn'].forEach(makeEl);
+    'roomAutoSyncChk', 'roomLeaveBtn', 'sbCats', 'sbList', 'workspaceStage', 'wsDockPills',
+    'memorySection'].forEach(makeEl);
 
   const domReadyListeners = [];
   const winListeners = {};
@@ -272,6 +276,25 @@ async function testUiAndDragDropContracts() {
 
   const buildJs = fs.readFileSync(path.join(ROOT, 'scripts/build.js'), 'utf8');
   assert.ok(/function renderApproved[\s\S]{0,160}HUD\.classList\.remove\('is-visible'\)/.test(buildJs), 'renderApproved should hide floating #__bombHud');
+
+  const vercelJson = fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8');
+  assert.ok(vercelJson.includes('"SAMEORIGIN"'), 'vercel.json must allow SAMEORIGIN framing for multi-instance embed panels');
+
+  // Verify multi-instance spawning, sidebar sub-parts (Memory 1, 2, 3), and removal
+  global.window.BombWorkspace.setMode('workspace');
+  global.window.BombWorkspace.openModule('memorySection', { silent: true, skipScroll: true });
+  const id2 = global.window.BombWorkspace.spawnModuleInstance('memorySection');
+  const id3 = global.window.BombWorkspace.spawnModuleInstance('memorySection');
+  assert.strictEqual(id2, 'memorySection__2');
+  assert.strictEqual(id3, 'memorySection__3');
+  const sbHtml = global.document.getElementById('sbList').innerHTML;
+  assert.ok(sbHtml.includes('data-add="memorySection"'), 'Sidebar missing + multi-instance button');
+  assert.ok(sbHtml.includes('Memory 1') && sbHtml.includes('Memory 2') && sbHtml.includes('Memory 3'), 'Sidebar missing Memory 1/2/3 sub-items');
+  const dockHtml = global.document.getElementById('wsDockPills').innerHTML;
+  assert.ok(dockHtml.includes('Memory 1') && dockHtml.includes('Memory 2') && dockHtml.includes('Memory 3'), 'Workspace dock missing numbered instance chips');
+  global.window.BombWorkspace.removeModuleInstance('memorySection__2');
+  const sbHtmlAfter = global.document.getElementById('sbList').innerHTML;
+  assert.ok(!sbHtmlAfter.includes('Memory 2') && sbHtmlAfter.includes('Memory 3'), 'Removing Memory 2 should leave Memory 1 and Memory 3 cleanly');
 
   // Test Single Maze classifier logic in a lightweight mock DOM/Canvas
   const makePixelImg = (mode) => {

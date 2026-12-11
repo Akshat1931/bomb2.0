@@ -5,7 +5,14 @@
   'use strict';
 
   const PREFS_KEY = 'ktane_ui_prefs_v2';
-  const INPUTS_KEY = 'ktane_module_inputs_v2';
+  let IS_EMBED = false;
+  let INST_ID = '';
+  try {
+    const sp = new URLSearchParams(window.location?.search || '');
+    IS_EMBED = sp.get('embed') === '1';
+    INST_ID = IS_EMBED ? (sp.get('inst') || '').replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  } catch {}
+  const INPUTS_KEY = INST_ID ? `ktane_module_inputs_v2__${INST_ID}` : 'ktane_module_inputs_v2';
   const MAX_HISTORY = 30;
 
   const DEFAULT_PREFS = {
@@ -16,6 +23,7 @@
     mode: 'single', // 'single' (Mode A) | 'workspace' (Mode B)
     activeSection: 'solverSection',
     workspacePanels: ['solverSection'],
+    extraInstances: [],
     collapsedPanels: {},
     favorites: ['wiresSection', 'buttonSection', 'whosSection', 'knobsSection', 'morseSection'],
     recents: ['solverSection'],
@@ -73,6 +81,7 @@
   }
 
   function savePrefs() {
+    if (IS_EMBED) return;
     lsSetJson(PREFS_KEY, prefs);
   }
 
@@ -313,6 +322,8 @@
   applyVisualPrefs();
 
   window.BombState = {
+    isEmbed: IS_EMBED,
+    instanceId: INST_ID,
     getPrefs: () => prefs,
     updatePrefs: (patch) => {
       mergeDeep(prefs, patch);

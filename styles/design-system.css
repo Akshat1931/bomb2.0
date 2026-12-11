@@ -373,6 +373,149 @@ html[data-zen="true"] .zen-exit-pill { display: inline-flex; align-items: center
 .sb-item:hover .sb-pin-btn, .sb-pin-btn.pinned { opacity: 1; }
 .sb-pin-btn.pinned { color: var(--accent-bright); }
 
+.sb-add-btn {
+  opacity: 0.45;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 5px;
+  line-height: 1.1;
+  transition: opacity 0.15s, color 0.15s, background 0.15s, border-color 0.15s;
+}
+.sb-item:hover .sb-add-btn,
+.sb-item.is-open .sb-add-btn,
+.sb-add-btn:hover { opacity: 1; }
+.sb-add-btn:hover {
+  color: var(--accent-bright);
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+}
+
+.sb-count-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-bright);
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-border);
+  padding: 1px 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.sb-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.sb-subitem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.sb-subitem:hover {
+  background: var(--bg-card);
+  color: var(--text-strong);
+}
+.sb-subitem.is-active {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+  color: var(--accent-bright);
+  font-weight: 700;
+}
+.sb-sub-branch {
+  color: var(--text-muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.sb-sub-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-sub-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  flex-shrink: 0;
+}
+.sb-subitem:not(.is-active) .sb-sub-dot { opacity: 0.45; }
+.sb-sub-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.sb-sub-close:hover {
+  color: var(--red);
+  background: rgba(255, 107, 99, 0.12);
+}
+
+@media (max-width: 960px) {
+  .sb-add-btn { opacity: 0.85; padding: 3px 7px; }
+}
+
+/* Multi-Instance Embedded Module Panels */
+.ws-inst-body {
+  width: 100%;
+  overflow: hidden;
+}
+.ws-inst-frame {
+  display: block;
+  width: 100%;
+  min-height: 520px;
+  height: 760px;
+  border: none;
+  background: transparent;
+}
+
+/* Embedded Instance View (?embed=1) — strip navigation chrome */
+html[data-embed="1"] .app-sidebar,
+html[data-embed="1"] .app-topbar,
+html[data-embed="1"] #quickStrip,
+html[data-embed="1"] #wsDock,
+html[data-embed="1"] #wsEmptyState,
+html[data-embed="1"] .ws-panel-bar,
+html[data-embed="1"] #sbMobileScrim,
+html[data-embed="1"] #__bombHud,
+html[data-embed="1"] #zenExitPill {
+  display: none !important;
+}
+html[data-embed="1"] .app-frame,
+html[data-embed="1"] .app-main {
+  display: block !important;
+  min-height: auto !important;
+  background: transparent !important;
+}
+html[data-embed="1"] .app-content {
+  padding: 4px 0 !important;
+}
+html[data-embed="1"] .page-section {
+  max-width: 100% !important;
+}
+
 .sb-footer {
   padding: 10px 12px;
   border-top: 1px solid var(--border);

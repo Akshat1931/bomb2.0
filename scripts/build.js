@@ -297,6 +297,12 @@ const TRIAL_SNIPPET = `
   var HUD_BADGE  = document.getElementById('__hudBadge');
   var HUD_LOGOUT = document.getElementById('__hudLogout');
 
+  var IS_EMBED = false;
+  try {
+    IS_EMBED = new URLSearchParams(window.location.search).get('embed') === '1';
+    if (IS_EMBED && HUD) HUD.style.display = 'none';
+  } catch (e) {}
+
   var currentStatus = null;
   var timerInterval = null;
   var trialEndEpoch = null;
@@ -624,6 +630,12 @@ const TRIAL_SNIPPET = `
         try {
           window.dispatchEvent(new CustomEvent('ktane:auth-updated', { detail: data }));
         } catch (e) {}
+        if (IS_EMBED) {
+          GATE.classList.add('is-hidden');
+          HUD.classList.remove('is-visible');
+          isGuest = false;
+          return;
+        }
         if (data.status === 'approved') {
           renderApproved(data);
         } else if (data.status === 'trial') {

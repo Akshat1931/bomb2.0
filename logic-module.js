@@ -292,14 +292,23 @@ function initLogicModule() {
   injectStyles();
 
   // Restore notepad notes
+  const _logicInst = (() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('embed') === '1' && sp.get('inst') ? '__' + sp.get('inst').replace(/[^a-zA-Z0-9_-]/g, '') : '';
+    } catch { return ''; }
+  })();
+  const LOGIC_NOTES_KEY = 'logic_solver_notes' + _logicInst;
+  const LOGIC_STATE_KEY = 'logic_solver_state' + _logicInst;
+
   const notepad = document.getElementById('logicNotepad');
   if (notepad) {
-    const savedNotes = localStorage.getItem('logic_solver_notes');
+    const savedNotes = localStorage.getItem(LOGIC_NOTES_KEY);
     if (savedNotes !== null) notepad.value = savedNotes;
   }
 
   // Restore state
-  const savedState = localStorage.getItem('logic_solver_state');
+  const savedState = localStorage.getItem(LOGIC_STATE_KEY);
   if (savedState) {
     try {
       const parsed = JSON.parse(savedState);
@@ -336,7 +345,7 @@ function initLogicModule() {
 }
 
 function saveLogicState() {
-  localStorage.setItem('logic_solver_state', JSON.stringify({
+  localStorage.setItem(LOGIC_STATE_KEY, JSON.stringify({
     variables: logicState.variables,
     expressions: logicState.expressions
   }));
@@ -729,7 +738,7 @@ function updateGreekSidebar(greekEnv) {
 
 function saveLogicNotes() {
   const notepad = document.getElementById('logicNotepad');
-  if (notepad) localStorage.setItem('logic_solver_notes', notepad.value);
+  if (notepad) localStorage.setItem(LOGIC_NOTES_KEY, notepad.value);
 }
 
 function insertInLogicNotepad(text) {

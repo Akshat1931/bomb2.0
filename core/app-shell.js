@@ -19,10 +19,112 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const IS_EMBED = Boolean(S.isEmbed);
+  const EMBED_MOD = (() => {
+    try { return IS_EMBED ? (new URLSearchParams(window.location?.search || '').get('mod') || '') : ''; } catch { return ''; }
+  })();
+  const EMBED_INST = S.instanceId || '';
+
+  function parseInstanceId(id) {
+    const m = /^(.+)__(\d+)$/.exec(String(id || ''));
+    if (m) return { baseId: m[1], num: Number(m[2]), isExtra: true };
+    return { baseId: String(id || ''), num: 1, isExtra: false };
+  }
+
+  function isExtraInstance(id) {
+    return parseInstanceId(id).isExtra;
+  }
+
+  function getModuleMeta(id) {
+    return BY_SECTION[parseInstanceId(id).baseId] || null;
+  }
+
+  function getInstancesForBase(baseSectionId, prefsObj) {
+    const prefs = prefsObj || S.getPrefs();
+    const extras = (prefs.extraInstances || [])
+      .filter((id) => parseInstanceId(id).baseId === baseSectionId)
+      .sort((a, b) => parseInstanceId(a).num - parseInstanceId(b).num);
+    if (prefs.mode === 'workspace') {
+      const wsSet = new Set(prefs.workspacePanels || []);
+      const list = [];
+      if (wsSet.has(baseSectionId)) list.push(baseSectionId);
+      extras.forEach((id) => { if (wsSet.has(id)) list.push(id); });
+      return list;
+    }
+    if (extras.length) return [baseSectionId, ...extras];
+    return [];
+  }
+
+  function getInstanceTitle(id, short = false) {
+    const mod = getModuleMeta(id);
+    if (!mod) return id;
+    const { baseId, num, isExtra } = parseInstanceId(id);
+    const baseName = short ? mod.shortName : mod.name;
+    const list = getInstancesForBase(baseId);
+    if (isExtra || list.length >= 2) return `${baseName} ${num}`;
+    return baseName;
+  }
+
+  function ensureInstanceSection(instId) {
+    const existing = $(instId);
+    if (existing) return existing;
+    const stage = $('workspaceStage');
+    const { baseId, num, isExtra } = parseInstanceId(instId);
+    const mod = BY_SECTION[baseId];
+    if (!isExtra || !stage || !mod) return null;
+
+    const sec = document.createElement('section');
+    sec.id = instId;
+    sec.className = 'page-section ws-instance-section';
+    sec.dataset.baseSection = baseId;
+
+    const bodyWrap = document.createElement('div');
+    bodyWrap.className = 'ws-inst-body';
+    const frame = document.createElement('iframe');
+    frame.className = 'ws-inst-frame';
+    frame.title = `${mod.name} ${num}`;
+    frame.setAttribute('loading', 'eager');
+    frame.setAttribute('allow', 'clipboard-read; clipboard-write');
+
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('embed', '1');
+      u.searchParams.set('mod', baseId);
+      u.searchParams.set('inst', instId);
+      u.searchParams.delete('room');
+      frame.src = u.pathname + u.search + u.hash;
+    } catch {
+      frame.src = `?embed=1&mod=${encodeURIComponent(baseId)}&inst=${encodeURIComponent(instId)}`;
+    }
+
+    frame.addEventListener('load', () => {
+      syncPrefsToFrames();
+    });
+
+    bodyWrap.appendChild(frame);
+    sec.appendChild(bodyWrap);
+    stage.appendChild(sec);
+    return sec;
+  }
+
+  function syncPrefsToFrames() {
+    if (IS_EMBED) return;
+    const p = S.getPrefs();
+    document.querySelectorAll('.ws-inst-frame').forEach((fr) => {
+      try {
+        fr.contentWindow?.postMessage({ type: 'ktane-sync-prefs', theme: p.theme, density: p.density }, window.location.origin);
+      } catch {}
+    });
+  }
+
   // ── Module Lazy Initialization (Data-Driven + Safe Error Boundary) ──
   const initializedSections = new Set();
 
   function ensureModuleInitialized(sectionId) {
+    if (isExtraInstance(sectionId)) {
+      ensureInstanceSection(sectionId);
+      return;
+    }
     const mod = BY_SECTION[sectionId];
     if (!mod) return;
     if (sectionId === 'buttonSection') {
@@ -55,10 +157,11 @@
 
   // ── Panel Chrome (Mode B) ──────────────────────────────────────
   function ensurePanelBar(sectionId) {
-    const sec = $(sectionId);
-    const mod = BY_SECTION[sectionId];
+    const sec = $(sectionId) || ensureInstanceSection(sectionId);
+    const mod = getModuleMeta(sectionId);
     if (!sec || !mod) return;
 
+    const titleText = `${mod.icon} ${getInstanceTitle(sectionId, false)}`;
     let bar = sec.querySelector(':scope > .ws-panel-bar');
     if (!bar) {
       bar = document.createElement('div');
@@ -66,10 +169,11 @@
       bar.innerHTML = `
         <div class="ws-panel-title-wrap">
           <span class="ws-panel-cat">${esc(mod.category)}</span>
-          <span class="ws-panel-name">${esc(mod.icon)} ${esc(mod.name)}</span>
+          <span class="ws-panel-name">${esc(titleText)}</span>
           <span class="ws-paste-badge" title="Ctrl+V pastes into this panel">⚡ PASTE TARGET</span>
         </div>
         <div class="ws-panel-actions">
+          ${mod.category !== 'guides' ? '<button type="button" class="ws-icon-btn" data-ws-act="duplicate" title="Open another instance (+)">+</button>' : ''}
           <button type="button" class="ws-icon-btn" data-ws-act="up" title="Move panel up">↑</button>
           <button type="button" class="ws-icon-btn" data-ws-act="down" title="Move panel down">↓</button>
           <button type="button" class="ws-icon-btn" data-ws-act="collapse" title="Collapse / Expand panel">▾</button>
@@ -86,14 +190,21 @@
         }
         e.stopPropagation();
         const act = btn.dataset.wsAct;
-        if (act === 'up') moveWorkspacePanel(sectionId, -1);
+        if (act === 'duplicate') spawnModuleInstance(parseInstanceId(sectionId).baseId);
+        else if (act === 'up') moveWorkspacePanel(sectionId, -1);
         else if (act === 'down') moveWorkspacePanel(sectionId, 1);
         else if (act === 'collapse') togglePanelCollapse(sectionId);
         else if (act === 'solo') {
           setMode('single');
           openModule(sectionId);
-        } else if (act === 'remove') removeWorkspacePanel(sectionId);
+        } else if (act === 'remove') {
+          if (isExtraInstance(sectionId)) removeModuleInstance(sectionId);
+          else removeWorkspacePanel(sectionId);
+        }
       });
+    } else {
+      const nameEl = bar.querySelector('.ws-panel-name');
+      if (nameEl) nameEl.textContent = titleText;
     }
 
     const prefs = S.getPrefs();
@@ -144,13 +255,15 @@
     if (fwdBtn) fwdBtn.disabled = navIndex >= navHistory.length - 1;
   }
 
-  // ── Open Module (Honors Mode A vs Mode B) ──────────────────────
+  // ── Open Module & Spawn Multi-Instances ────────────────────────
   function openModule(sectionId, opts = {}) {
-    if (!BY_SECTION[sectionId]) return;
+    const mod = getModuleMeta(sectionId);
+    if (!mod) return;
+    const { baseId } = parseInstanceId(sectionId);
     const prefs = S.getPrefs();
 
-    // Update recents
-    const recents = [sectionId, ...(prefs.recents || []).filter((x) => x !== sectionId)].slice(0, 6);
+    // Update recents by canonical base section
+    const recents = [baseId, ...(prefs.recents || []).filter((x) => x !== baseId)].slice(0, 6);
     S.updatePrefs({ recents });
 
     ensureModuleInitialized(sectionId);
@@ -158,11 +271,9 @@
     if (prefs.mode === 'workspace') {
       let panels = [...(prefs.workspacePanels || [])];
       if (panels.includes(sectionId)) {
-        // Duplicate protection: scroll & focus existing panel
         if (!opts.silent) {
-          UI.toast(`${BY_SECTION[sectionId].name} is already open — jumped to panel`, 'info', 2000);
+          UI.toast(`${getInstanceTitle(sectionId)} is already open — jumped to panel`, 'info', 2000);
         }
-        // Uncollapse if collapsed
         if (prefs.collapsedPanels?.[sectionId]) {
           const nextCol = { ...prefs.collapsedPanels };
           delete nextCol[sectionId];
@@ -193,10 +304,84 @@
       updateHistoryButtons();
     }
 
-    // Re-sync global serial bar into newly shown fields
     if (typeof window.__bombSyncSerialFields === 'function') window.__bombSyncSerialFields();
-    // Close mobile sidebar after selecting
     document.documentElement.removeAttribute('data-sidebar-mobile');
+  }
+
+  function spawnModuleInstance(rawSectionId) {
+    const { baseId } = parseInstanceId(rawSectionId);
+    const mod = BY_SECTION[baseId];
+    if (!mod || mod.category === 'guides') return null;
+
+    const prefs = S.getPrefs();
+    const wsPanels = [...(prefs.workspacePanels || [])];
+    const extras = [...(prefs.extraInstances || [])];
+
+    // In Workspace mode, if base module isn't open yet, open instance 1 first
+    if (prefs.mode === 'workspace' && !wsPanels.includes(baseId) && !extras.some((x) => parseInstanceId(x).baseId === baseId)) {
+      openModule(baseId, { silent: true });
+      return baseId;
+    }
+
+    const usedNums = new Set(extras.filter((id) => parseInstanceId(id).baseId === baseId).map((id) => parseInstanceId(id).num));
+    let n = 2;
+    while (usedNums.has(n)) n++;
+    const instId = `${baseId}__${n}`;
+
+    extras.push(instId);
+    if (prefs.mode === 'workspace') {
+      // Insert right after the last sibling of the same module so instances stay grouped
+      let insertAt = wsPanels.length;
+      for (let i = wsPanels.length - 1; i >= 0; i--) {
+        if (parseInstanceId(wsPanels[i]).baseId === baseId) {
+          insertAt = i + 1;
+          break;
+        }
+      }
+      wsPanels.splice(insertAt, 0, instId);
+      S.updatePrefs({ extraInstances: extras, workspacePanels: wsPanels });
+    } else {
+      S.updatePrefs({ extraInstances: extras });
+    }
+
+    ensureInstanceSection(instId);
+    openModule(instId, { silent: true });
+    UI.toast(`Opened ${mod.name} ${n}`, 'ok', 2000);
+    return instId;
+  }
+
+  function removeModuleInstance(instId) {
+    const { baseId, isExtra } = parseInstanceId(instId);
+    if (!isExtra) {
+      removeWorkspacePanel(instId);
+      return;
+    }
+    const prefs = S.getPrefs();
+    const extras = (prefs.extraInstances || []).filter((x) => x !== instId);
+    const panels = (prefs.workspacePanels || []).filter((x) => x !== instId);
+    const collapsed = { ...(prefs.collapsedPanels || {}) };
+    delete collapsed[instId];
+
+    S.updatePrefs({ extraInstances: extras, workspacePanels: panels, collapsedPanels: collapsed });
+
+    const el = $(instId);
+    if (el) el.remove();
+    try {
+      localStorage.removeItem(`ktane_module_inputs_v2__${instId}`);
+      localStorage.removeItem(`logic_solver_state__${instId}`);
+      localStorage.removeItem(`logic_solver_notes__${instId}`);
+    } catch {}
+
+    if (prefs.mode === 'workspace') {
+      renderWorkspacePanels();
+      renderSidebar();
+      renderQuickStrip();
+    } else {
+      const nextTarget = prefs.activeSection === instId
+        ? (extras.find((x) => parseInstanceId(x).baseId === baseId) || baseId)
+        : prefs.activeSection;
+      openModule(nextTarget, { skipScroll: true, silent: true });
+    }
   }
 
   // Compatibility alias for existing inline onclicks / serial-bar hook
@@ -209,6 +394,10 @@
     const prefs = S.getPrefs();
     const panels = prefs.workspacePanels || [];
     const active = prefs.activeSection;
+
+    panels.forEach((id) => {
+      if (isExtraInstance(id)) ensureInstanceSection(id);
+    });
 
     document.querySelectorAll('.page-section').forEach((el) => {
       const idx = panels.indexOf(el.id);
@@ -277,7 +466,8 @@
     const panels = S.getPrefs().workspacePanels || [];
     if (!panels.length) return;
     if (!window.confirm(`Close all ${panels.length} open workspace panels? Your entered module inputs remain saved locally.`)) return;
-    S.updatePrefs({ workspacePanels: [], collapsedPanels: {} });
+    document.querySelectorAll('.ws-instance-section').forEach((el) => el.remove());
+    S.updatePrefs({ workspacePanels: [], collapsedPanels: {}, extraInstances: [] });
     renderWorkspacePanels();
     renderSidebar();
     renderQuickStrip();
@@ -327,11 +517,12 @@
       return;
     }
     dock.innerHTML = panels.map((id) => {
-      const m = BY_SECTION[id];
+      const m = getModuleMeta(id);
       if (!m) return '';
       const focused = prefs.activeSection === id;
+      const label = getInstanceTitle(id, true);
       return `<div class="ws-dock-chip ${focused ? 'focused' : ''}" data-jump="${id}">
-        <span>${m.icon} ${esc(m.shortName)}</span>
+        <span>${m.icon} ${esc(label)}</span>
         <button type="button" data-close="${id}" title="Close panel">✕</button>
       </div>`;
     }).join('');
@@ -384,16 +575,40 @@
       return fuzzyScore(m, q) > 0;
     });
 
-    const renderItem = (m) => {
-      const isActive = active === m.sectionId;
-      const isOpen = prefs.mode === 'workspace' && openSet.has(m.sectionId);
+    const renderItem = (m, showSub = true) => {
+      const instances = getInstancesForBase(m.sectionId, prefs);
+      const hasMulti = instances.length >= 2;
+      const isActive = active === m.sectionId || (!hasMulti && parseInstanceId(active).baseId === m.sectionId);
+      const isOpen = prefs.mode === 'workspace'
+        ? (openSet.has(m.sectionId) || instances.length > 0)
+        : hasMulti;
       const isFav = favSet.has(m.sectionId);
-      return `<div class="sb-item ${isActive ? 'is-active' : ''} ${isOpen ? 'is-open' : ''}" data-section="${m.sectionId}" title="${esc(m.desc)}">
+      const canDup = m.category !== 'guides';
+
+      const mainRow = `<div class="sb-item ${isActive ? 'is-active' : ''} ${isOpen ? 'is-open' : ''}" data-section="${m.sectionId}" title="${esc(m.desc)}">
         <span class="sb-item-icon">${m.icon}</span>
         <span class="sb-item-name">${esc(m.name)}</span>
-        ${isOpen ? '<span class="sb-open-dot" title="Open in workspace"></span>' : ''}
+        ${hasMulti ? `<span class="sb-count-pill" title="${instances.length} instances open">×${instances.length}</span>` : (isOpen ? '<span class="sb-open-dot" title="Open in workspace"></span>' : '')}
+        ${canDup ? `<button type="button" class="sb-add-btn" data-add="${m.sectionId}" title="Open another ${esc(m.name)} instance">+</button>` : ''}
         <button type="button" class="sb-pin-btn ${isFav ? 'pinned' : ''}" data-pin="${m.sectionId}" title="${isFav ? 'Unpin' : 'Pin to Favorites'}">★</button>
       </div>`;
+
+      if (!showSub || !hasMulti) return mainRow;
+
+      const subRows = `<div class="sb-sublist">
+        ${instances.map((instId) => {
+          const isSubAct = active === instId;
+          const n = parseInstanceId(instId).num;
+          const subLabel = `${m.name} ${n}`;
+          return `<div class="sb-subitem ${isSubAct ? 'is-active' : ''}" data-section="${instId}" title="Focus ${esc(subLabel)}">
+            <span class="sb-sub-branch">↳</span>
+            <span class="sb-sub-name">${esc(subLabel)}</span>
+            <span class="sb-sub-dot"></span>
+            <button type="button" class="sb-sub-close" data-close-inst="${instId}" title="Close ${esc(subLabel)}">✕</button>
+          </div>`;
+        }).join('')}
+      </div>`;
+      return mainRow + subRows;
     };
 
     let html = '';
@@ -401,7 +616,7 @@
       const favMods = (prefs.favorites || []).map((id) => BY_SECTION[id]).filter(Boolean);
       if (favMods.length) {
         html += `<div class="sb-group-lbl"><span>Pinned</span><span>${favMods.length}</span></div>`;
-        html += favMods.map(renderItem).join('');
+        html += favMods.map((m) => renderItem(m, true)).join('');
       }
       const recentMods = (prefs.recents || [])
         .filter((id) => !favSet.has(id))
@@ -410,14 +625,14 @@
         .filter(Boolean);
       if (recentMods.length) {
         html += `<div class="sb-group-lbl"><span>Recent</span></div>`;
-        html += recentMods.map(renderItem).join('');
+        html += recentMods.map((m) => renderItem(m, !favSet.has(m.sectionId))).join('');
       }
       html += `<div class="sb-group-lbl"><span>All Modules</span><span>${MODULES.length}</span></div>`;
-      html += MODULES.map(renderItem).join('');
+      html += MODULES.map((m) => renderItem(m, !favSet.has(m.sectionId) && !recentMods.some((r) => r.sectionId === m.sectionId))).join('');
     } else {
       html += `<div class="sb-group-lbl"><span>Matches</span><span>${filtered.length}</span></div>`;
       html += filtered.length
-        ? filtered.map(renderItem).join('')
+        ? filtered.map((m) => renderItem(m, true)).join('')
         : '<div style="padding:18px 8px; font-size:12px; color:var(--text-muted); text-align:center;">No matching modules</div>';
     }
 
@@ -461,6 +676,29 @@
 
   function renderCommandList(query) {
     const q = query.trim();
+    const extraItems = (S.getPrefs().extraInstances || [])
+      .map((instId) => {
+        const mod = getModuleMeta(instId);
+        if (!mod) return null;
+        const { num } = parseInstanceId(instId);
+        const title = `${mod.name} ${num}`;
+        const score = q
+          ? (title.toLowerCase().includes(q.toLowerCase()) ? 95 : fuzzyScore(mod, q))
+          : 5;
+        if (score <= 0) return null;
+        return {
+          type: 'module',
+          sectionId: instId,
+          icon: mod.icon,
+          title,
+          sub: `Instance #${num} · ${mod.desc}`,
+          tag: `Instance ${num}`,
+          _score: score
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b._score - a._score);
+
     const modItems = MODULES
       .map((m) => ({ type: 'module', mod: m, score: fuzzyScore(m, q) }))
       .filter((x) => x.score > 0)
@@ -478,7 +716,7 @@
       .filter((a) => !q || a.title.toLowerCase().includes(q.toLowerCase()) || a.sub.toLowerCase().includes(q.toLowerCase()))
       .map((a) => ({ ...a, tag: a.sub }));
 
-    cmdResults = q ? [...modItems, ...actItems].slice(0, 14) : [...modItems.slice(0, 10), ...actItems];
+    cmdResults = q ? [...extraItems, ...modItems, ...actItems].slice(0, 14) : [...extraItems, ...modItems.slice(0, 10), ...actItems];
     cmdSelectedIdx = 0;
     paintCommandRows();
   }
@@ -521,6 +759,7 @@
     const next = S.getPrefs().theme === 'light' ? 'dark' : 'light';
     S.updatePrefs({ theme: next });
     updatePrefsBadges();
+    syncPrefsToFrames();
     UI.toast(`Theme: ${next === 'light' ? 'Light' : 'Dark'}`, 'info', 1600);
   }
 
@@ -528,6 +767,7 @@
     const next = S.getPrefs().density === 'compact' ? 'comfortable' : 'compact';
     S.updatePrefs({ density: next });
     updatePrefsBadges();
+    syncPrefsToFrames();
     UI.toast(`Density: ${next}`, 'info', 1600);
   }
 
@@ -865,6 +1105,18 @@
       renderSidebar();
     });
     $('sbList')?.addEventListener('click', (e) => {
+      const addBtn = e.target.closest('[data-add]');
+      if (addBtn) {
+        e.stopPropagation();
+        spawnModuleInstance(addBtn.dataset.add);
+        return;
+      }
+      const closeInstBtn = e.target.closest('[data-close-inst]');
+      if (closeInstBtn) {
+        e.stopPropagation();
+        removeModuleInstance(closeInstBtn.dataset.closeInst);
+        return;
+      }
       const pinBtn = e.target.closest('[data-pin]');
       if (pinBtn) {
         e.stopPropagation();
@@ -889,7 +1141,7 @@
       const closeBtn = e.target.closest('[data-close]');
       if (closeBtn) {
         e.stopPropagation();
-        removeWorkspacePanel(closeBtn.dataset.close);
+        removeModuleInstance(closeBtn.dataset.close);
         return;
       }
       const chip = e.target.closest('[data-jump]');
@@ -1064,15 +1316,71 @@
 
   function initShell() {
     S.applyVisualPrefs();
+
+    if (IS_EMBED) {
+      document.documentElement.setAttribute('data-embed', '1');
+      const targetMod = BY_SECTION[EMBED_MOD] ? EMBED_MOD : 'solverSection';
+      ensureModuleInitialized(targetMod);
+      document.querySelectorAll('.page-section').forEach((el) => {
+        el.classList.remove('ws-open', 'ws-collapsed');
+        el.classList.toggle('active', el.id === targetMod);
+      });
+      if (typeof window.__bombSyncSerialFields === 'function') window.__bombSyncSerialFields();
+
+      const reportHeight = () => {
+        try {
+          const activeSec = $(targetMod);
+          const h = Math.max(420, (activeSec ? activeSec.scrollHeight : document.body.scrollHeight) + 16);
+          window.parent?.postMessage({ type: 'ktane-embed-height', inst: EMBED_INST, height: h }, window.location.origin);
+        } catch {}
+      };
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(reportHeight);
+        ro.observe($(targetMod) || document.body);
+      }
+      setTimeout(reportHeight, 120);
+      setTimeout(reportHeight, 450);
+
+      document.addEventListener('pointerdown', () => {
+        try {
+          window.parent?.postMessage({ type: 'ktane-embed-focus', inst: EMBED_INST }, window.location.origin);
+        } catch {}
+      }, true);
+
+      window.addEventListener('message', (ev) => {
+        if (ev.origin !== window.location.origin) return;
+        if (ev.data?.type === 'ktane-sync-prefs') {
+          if (ev.data.theme) document.documentElement.setAttribute('data-theme', ev.data.theme);
+          if (ev.data.density) document.documentElement.setAttribute('data-density', ev.data.density);
+        }
+      });
+      return;
+    }
+
     setupBindings();
     updatePrefsBadges();
+
+    window.addEventListener('message', (ev) => {
+      if (ev.origin !== window.location.origin || !ev.data) return;
+      if (ev.data.type === 'ktane-embed-height' && ev.data.inst) {
+        const sec = $(ev.data.inst);
+        const frame = sec?.querySelector?.('.ws-inst-frame');
+        if (frame && Number(ev.data.height) > 0) {
+          frame.style.height = `${Math.ceil(Number(ev.data.height))}px`;
+        }
+      } else if (ev.data.type === 'ktane-embed-focus' && ev.data.inst) {
+        if (S.getPrefs().mode === 'workspace') focusSection(ev.data.inst);
+      }
+    });
 
     const prefs = S.getPrefs();
     renderTopbarMode();
     if (prefs.mode === 'workspace') {
       renderWorkspacePanels();
     } else {
-      openModule(prefs.activeSection || 'solverSection', { skipScroll: true });
+      (prefs.extraInstances || []).forEach((id) => ensureInstanceSection(id));
+      const target = (getModuleMeta(prefs.activeSection) ? prefs.activeSection : 'solverSection');
+      openModule(target, { skipScroll: true });
     }
     renderSidebar();
     renderQuickStrip();
@@ -1114,6 +1422,8 @@
 
   window.BombWorkspace = {
     openModule,
+    spawnModuleInstance,
+    removeModuleInstance,
     focusSection,
     setMode,
     toggleTheme,
