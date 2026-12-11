@@ -284,6 +284,7 @@ async function testUiAndDragDropContracts() {
   const buildJs = fs.readFileSync(path.join(ROOT, 'scripts/build.js'), 'utf8');
   assert.ok(/function renderApproved[\s\S]{0,160}HUD\.classList\.remove\('is-visible'\)/.test(buildJs), 'renderApproved should hide floating #__bombHud');
   assert.ok(buildJs.includes('identifiersPrefix:'), 'scripts/build.js must isolate obfuscated global identifiers per file');
+  assert.ok(buildJs.includes('aes-256-gcm') && buildJs.includes('gzipSync') && buildJs.includes('subtle.decrypt'), 'scripts/build.js must gzip + AES-256-GCM encrypt bundle');
 
   const vercelJson = fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8');
   assert.ok(vercelJson.includes('"SAMEORIGIN"'), 'vercel.json must allow SAMEORIGIN framing for multi-instance embed panels');

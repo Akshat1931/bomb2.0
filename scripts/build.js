@@ -19,6 +19,7 @@
 const fs   = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const { minify: terserMinify }           = require('terser');
 const JavaScriptObfuscator               = require('javascript-obfuscator');
@@ -779,6 +780,9 @@ async function build() {
   console.log(`📦  Found ${matches.length} local module script(s):`);
 
   let fileIdx = 0;
+  const encryptedChunks = [];
+  let rawObfBytes = 0;
+
   for (const m of matches) {
     fileIdx++;
     const originalTag  = m[0];
@@ -815,22 +819,84 @@ async function build() {
       finalCode = minCode; // fallback: use minified only
     }
 
-    // c. Write with hash
-    const h        = hash(finalCode);
-    const baseName = path.basename(relPath, '.js');
-    const outName  = `${baseName}.${h}.js`;
-    fs.writeFileSync(path.join(DIST, outName), finalCode, 'utf8');
-    console.log(`  ✓  ${relPath}  →  ${outName}  (${(finalCode.length/1024).toFixed(1)} KB)`);
+    rawObfBytes += finalCode.length;
+    encryptedChunks.push(finalCode);
+    console.log(`  ✓  ${relPath}  →  packed (${(finalCode.length / 1024).toFixed(1)} KB)`);
 
-    // d. Update HTML reference (no sourcemap, hashed name)
-    html = html.replace(originalTag, `<script src="./${outName}"></script>`);
+    // Remove raw <script src> from HTML; encrypted bootstrapper evaluates all modules in exact order
+    html = html.replace(originalTag, '');
   }
+
+  // 3.5. Gzip + AES-256-GCM encrypt packed bundle into single opaque binary
+  const gzPayload = zlib.gzipSync(Buffer.from(JSON.stringify(encryptedChunks), 'utf8'), { level: 9 });
+  const aesKey = crypto.randomBytes(32);
+  const aesIv = crypto.randomBytes(12);
+  const xorMask = crypto.randomBytes(32);
+
+  const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, aesIv);
+  const encBody = Buffer.concat([cipher.update(gzPayload), cipher.final(), cipher.getAuthTag()]);
+  const bundleHash = hash(encBody);
+  const bundleFile = `app.${bundleHash}.dat`;
+  fs.writeFileSync(path.join(DIST, bundleFile), encBody);
+
+  // Build-time round-trip integrity verification
+  const decCipher = crypto.createDecipheriv('aes-256-gcm', aesKey, aesIv);
+  decCipher.setAuthTag(encBody.subarray(encBody.length - 16));
+  const decGz = Buffer.concat([decCipher.update(encBody.subarray(0, encBody.length - 16)), decCipher.final()]);
+  const verifiedChunks = JSON.parse(zlib.gunzipSync(decGz).toString('utf8'));
+  if (!Array.isArray(verifiedChunks) || verifiedChunks.length !== encryptedChunks.length) {
+    throw new Error('Encrypted bundle round-trip verification failed');
+  }
+
+  console.log(`\n🔐  Gzip + AES-256-GCM bundle: ${bundleFile}`);
+  console.log(`    Raw obfuscated: ${(rawObfBytes / 1024).toFixed(1)} KB  →  Gzipped+Encrypted: ${(encBody.length / 1024).toFixed(1)} KB (${Math.round((1 - encBody.length / rawObfBytes) * 100)}% smaller)`);
+
+  const maskedKey = Array.from(aesKey, (b, i) => b ^ xorMask[i]);
+  const maskedIv = Array.from(aesIv, (b, i) => b ^ xorMask[i]);
+  const maskArr = Array.from(xorMask);
+
+  const rawLoader = `
+(async function(){
+  try {
+    const r = await fetch('./${bundleFile}');
+    if (!r.ok) throw new Error('Bundle load failed: HTTP ' + r.status);
+    const enc = await r.arrayBuffer();
+    const mk = ${JSON.stringify(maskedKey)};
+    const mi = ${JSON.stringify(maskedIv)};
+    const xm = ${JSON.stringify(maskArr)};
+    const rawKey = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) rawKey[i] = mk[i] ^ xm[i];
+    const iv = new Uint8Array(12);
+    for (let i = 0; i < 12; i++) iv[i] = mi[i] ^ xm[i];
+    const ck = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+    const gz = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, ck, enc);
+    if (typeof DecompressionStream === 'undefined') throw new Error('Gzip DecompressionStream unavailable');
+    const txt = await new Response(new Response(gz).body.pipeThrough(new DecompressionStream('gzip'))).text();
+    const chunks = JSON.parse(txt);
+    for (let i = 0; i < chunks.length; i++) {
+      (0, eval)(chunks[i]);
+    }
+  } catch (err) {
+    console.error('Secure bundle error:', err);
+  }
+})();`.trim();
+
+  let obfLoader = rawLoader;
+  try {
+    obfLoader = JavaScriptObfuscator.obfuscate(rawLoader, {
+      ...OBFUSCATOR_OPTS,
+      identifiersPrefix: 'm0_',
+      seed: 1337,
+    }).getObfuscatedCode();
+  } catch {}
+
+  const BOOTLOADER_SNIPPET = `<script>${obfLoader}</script>`;
 
   // 4. Inject Vercel Analytics before </head>
   html = html.replace('</head>', `${ANALYTICS_SNIPPET}\n</head>`);
 
-  // 4.5. Inject Trial Access Gate before </body>
-  html = html.replace('</body>', `${TRIAL_SNIPPET}\n</body>`);
+  // 4.5. Inject Encrypted Bundle Bootloader + Trial Access Gate before </body>
+  html = html.replace('</body>', `${BOOTLOADER_SNIPPET}\n${TRIAL_SNIPPET}\n</body>`);
 
   // 5. Minify HTML (inline scripts/CSS included)
   let finalHtml;
