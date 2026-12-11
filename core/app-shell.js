@@ -595,18 +595,14 @@
     const bd = $('roomBackdrop');
     if (!bd) return;
     bd.classList.add('open');
-    if (prefillCode) {
-      const codeIn = $('roomJoinCodeInput');
-      if (codeIn) codeIn.value = prefillCode;
-    }
-    renderRoomModal();
+    renderRoomModal(prefillCode);
   };
 
   function closeRoomModal() {
     $('roomBackdrop')?.classList.remove('open');
   }
 
-  function renderRoomModal() {
+  function renderRoomModal(prefillCode = '') {
     const body = $('roomModalBody');
     const status = window.BombRooms?.getStatus();
     if (!body || !status) return;
@@ -624,8 +620,8 @@
     }
 
     if (!status.connected || !status.room) {
-      const savedName = window.BombRooms.getSavedName();
-      const prefill = $('roomJoinCodeInput')?.value || '';
+      const prefill = prefillCode || $('roomJoinCodeInput')?.value || '';
+      const savedName = window.BombRooms.getDefaultName?.(prefill) || window.BombRooms.getSavedName() || '';
       body.innerHTML = `
         <div style="display:flex; flex-direction:column; gap:14px;">
           <p style="font-size:13px; color:var(--text-dim); margin:0;">
@@ -633,10 +629,10 @@
           </p>
           <div>
             <label class="mk-label" for="roomDisplayNameInput">Your Display Name</label>
-            <input id="roomDisplayNameInput" type="text" maxlength="24" value="${esc(savedName)}" placeholder="e.g. Defuser / Alex"
+            <input id="roomDisplayNameInput" type="text" maxlength="24" value="${esc(savedName)}" placeholder="Discord username or nickname"
               style="width:100%; margin-top:5px; padding:9px 12px; background:var(--bg-input); border:1px solid var(--border-strong); color:var(--text-strong); border-radius:8px;">
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <div class="room-actions-grid">
             <div class="mk-card" style="margin:0;">
               <div class="mk-card-title" style="margin-bottom:8px;">Create New Room</div>
               <p style="font-size:12px; color:var(--text-dim); margin:0 0 12px;">Generates a 6-character code &amp; shareable invite link.</p>
@@ -661,6 +657,9 @@
         const code = $('roomJoinCodeInput').value;
         $('roomJoinBtn').disabled = true;
         try { await window.BombRooms.joinRoom(code, name); } finally { renderRoomModal(); }
+      };
+      $('roomJoinCodeInput').onkeydown = (e) => {
+        if (e.key === 'Enter') $('roomJoinBtn').click();
       };
       return;
     }
@@ -688,6 +687,13 @@
               <button type="button" id="roomPushNowBtn" class="mk-btn">↑ Push Manuals</button>
             </div>
           </div>
+        </div>
+
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <label class="mk-label" for="roomRenameInput">Your Name:</label>
+          <input id="roomRenameInput" type="text" maxlength="24" value="${esc(status.session?.displayName || '')}"
+            style="flex:1; min-width:140px; padding:6px 10px; background:var(--bg-input); border:1px solid var(--border-strong); color:var(--text-strong); border-radius:8px; font-size:12.5px;">
+          <button type="button" id="roomRenameBtn" class="mk-btn small">Update Name</button>
         </div>
 
         <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
@@ -722,8 +728,11 @@
 
         <div>
           <div class="mk-label" style="margin-bottom:6px;">Recent Activity</div>
-          <div style="max-height:110px; overflow-y:auto; font-size:11.5px; color:var(--text-dim); background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; padding:8px 10px;">
-            ${(r.activity || []).slice().reverse().map((a) => `<div>• ${esc(a.text)}</div>`).join('') || '<div>No activity yet</div>'}
+          <div class="room-activity-box">
+            ${(r.activity || []).slice().reverse().map((a) => {
+              const t = a.at ? new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+              return `<div class="room-act-row"><span>• ${esc(a.text)}</span>${t ? `<span class="room-act-time">${esc(t)}</span>` : ''}</div>`;
+            }).join('') || '<div class="room-act-row">No activity yet</div>'}
           </div>
         </div>
 
@@ -740,6 +749,8 @@
       );
     };
     $('roomPushNowBtn').onclick = () => window.BombRooms.pushState(true);
+    $('roomRenameBtn').onclick = () => window.BombRooms.renameSelf($('roomRenameInput').value);
+    $('roomRenameInput').onkeydown = (e) => { if (e.key === 'Enter') $('roomRenameBtn').click(); };
     $('roomAutoSyncChk').onchange = (e) => window.BombRooms.setAutoSync(e.target.checked);
     $('roomLeaveBtn').onclick = () => window.BombRooms.leaveRoom();
 
@@ -1067,13 +1078,19 @@
     renderQuickStrip();
     syncNotesDrawerUI();
 
-    // Detect production Auth HUD to avoid topbar overlap
+    // Detect production Auth HUD via MutationObserver & auth event (zero polling overhead)
     const hudObserver = () => {
       const hud = document.getElementById('__bombHud');
       document.body.classList.toggle('has-bomb-hud', Boolean(hud && hud.classList.contains('is-visible')));
     };
-    setTimeout(hudObserver, 400);
-    setInterval(hudObserver, 2000);
+    hudObserver();
+    window.addEventListener('ktane:auth-updated', hudObserver);
+    if (typeof MutationObserver !== 'undefined') {
+      const mo = new MutationObserver(hudObserver);
+      const hudEl = document.getElementById('__bombHud');
+      if (hudEl) mo.observe(hudEl, { attributes: true, attributeFilter: ['class'] });
+      else mo.observe(document.body, { childList: true });
+    }
   }
 
   window.BombWorkspace = {

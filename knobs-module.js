@@ -703,10 +703,12 @@
   function readKnobsManualFile(file) {
     const img = new Image();
     img.onload = () => {
-      const W = img.naturalWidth, H = img.naturalHeight;
+      const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+      const sc = Math.min(1, 1400 / Math.max(w0, h0));
+      const W = Math.max(1, Math.round(w0 * sc)), H = Math.max(1, Math.round(h0 * sc));
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const ctx = cv.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0);
+      ctx.drawImage(img, 0, 0, W, H);
       URL.revokeObjectURL(img.src);
       const man = readKnobManual(ctx.getImageData(0, 0, W, H).data, W, H);
       const marks = man.panels.reduce((n, pnl) => n + pnl.rows.join('').length, 0);
@@ -760,7 +762,15 @@
       dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
       dz.addEventListener('drop', (e) => {
         e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover');
-        if (window.BombDragDrop) window.BombDragDrop.handleDataTransfer(e.dataTransfer, (f) => { if (f) readKnobsManualFile(f); });
+        if (window.BombDragDrop && typeof window.BombDragDrop.handleDataTransferAll === 'function') {
+          window.BombDragDrop.handleDataTransferAll(e.dataTransfer, (entries) => {
+            (entries || []).forEach((entry, idx) => {
+              if (!entry?.file) return;
+              if (idx === 0) readKnobsManualFile(entry.file);
+              else setTimeout(() => readKnobsManualFile(entry.file), idx * 65);
+            });
+          });
+        } else if (window.BombDragDrop) window.BombDragDrop.handleDataTransfer(e.dataTransfer, (f) => { if (f) readKnobsManualFile(f); });
         else { const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/')); if (f) readKnobsManualFile(f); }
       });
     }
@@ -796,8 +806,24 @@
     solveKnobs();
   }
 
+  function syncKnobsManualFromStorage() {
+    const latest = lsGet(MANUAL_KEY);
+    if (!latest || JSON.stringify(latest) === JSON.stringify(knobsState.manual)) return;
+    knobsState.manual = latest;
+    const ta = document.getElementById('knobsManualInput');
+    if (ta && latest.text) {
+      ta.value = latest.text;
+      handleKnobsManualInput(ta, true);
+    }
+    renderKnobsManualState();
+  }
+  window.addEventListener('ktane:manuals-synced', syncKnobsManualFromStorage);
+
   // ── PUBLIC EXPORTS ─────────────────────────────────────────
-  window.initKnobsModule = initKnobsModule;
+  window.initKnobsModule = function () {
+    initKnobsModule();
+    syncKnobsManualFromStorage();
+  };
   window.handleKnobsActiveInput = handleKnobsActiveInput;
   window.handleKnobsManualInput = handleKnobsManualInput;
   window.resetKnobsSolver = resetKnobsSolver;

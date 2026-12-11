@@ -941,6 +941,7 @@
     injectStyles();
     renderUI();
     searchState.initialized = true;
+    try { window.BombLogic?.search?.preWarmOCR?.(); } catch {}
   };
 
 })();

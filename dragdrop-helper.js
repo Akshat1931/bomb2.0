@@ -31,6 +31,12 @@
     return null;
   }
 
+  function scheduleRevoke(blobUrl) {
+    if (blobUrl && blobUrl.startsWith('blob:')) {
+      setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 2500);
+    }
+  }
+
   function fetchImageBlob(url, onSuccess, onError) {
     const isDiscord =
       url.includes('discordapp.com') ||
@@ -55,9 +61,10 @@
           type: blob.type || 'image/png',
         });
         const img = new Image();
-        img.onload = () => onSuccess(file, img);
-        img.onerror = () => onSuccess(file, null);
-        img.src = URL.createObjectURL(blob);
+        const blobUrl = URL.createObjectURL(blob);
+        img.onload = () => { onSuccess(file, img); scheduleRevoke(blobUrl); };
+        img.onerror = () => { onSuccess(file, null); scheduleRevoke(blobUrl); };
+        img.src = blobUrl;
       })
       .catch((err) => {
         // If proxy failed on Discord, try direct fetch
@@ -72,9 +79,10 @@
                 type: b.type || 'image/png',
               });
               const img = new Image();
-              img.onload = () => onSuccess(file, img);
-              img.onerror = () => onSuccess(file, null);
-              img.src = URL.createObjectURL(b);
+              const bUrl = URL.createObjectURL(b);
+              img.onload = () => { onSuccess(file, img); scheduleRevoke(bUrl); };
+              img.onerror = () => { onSuccess(file, null); scheduleRevoke(bUrl); };
+              img.src = bUrl;
             })
             .catch(() => fallbackDirectImage(url, onSuccess, onError));
         } else {
@@ -119,6 +127,93 @@
   // the page-wide paste fallback below leaves those alone, so a picture is never read twice
   const claimed = new WeakSet();
 
+  function isSupportedFile(file) {
+    if (!file) return false;
+    return (
+      file.type.startsWith('image/') ||
+      file.type.startsWith('video/') ||
+      /\.(png|jpe?g|webp|gif|bmp|svg|mp4|webm|mov)$/i.test(file.name)
+    );
+  }
+
+  function isStaticImageFile(file) {
+    if (!file) return false;
+    return file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|svg)$/i.test(file.name);
+  }
+
+  function loadFileAsEntry(file) {
+    return new Promise((resolve) => {
+      if (!file) return resolve(null);
+      if (isStaticImageFile(file)) {
+        const blobUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          resolve({ file, img });
+          scheduleRevoke(blobUrl);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(blobUrl);
+          resolve(null);
+        };
+        img.src = blobUrl;
+      } else {
+        resolve({ file, img: null });
+      }
+    });
+  }
+
+  async function handleDataTransferAll(dataTransfer, callback) {
+    if (!dataTransfer || typeof callback !== 'function') return;
+    claimed.add(dataTransfer);
+
+    const files = dataTransfer.files;
+    if (files && files.length > 0) {
+      const matched = [...files].filter(isSupportedFile);
+      const picked = (matched.length ? matched : [files[0]]).slice(0, 6);
+      const entries = (await Promise.all(picked.map(loadFileAsEntry))).filter(Boolean);
+      if (entries.length) {
+        callback(entries);
+        return;
+      }
+    }
+
+    const items = dataTransfer.items;
+    if (items && items.length > 0) {
+      const itemFiles = [];
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) itemFiles.push(f);
+        }
+        if (itemFiles.length >= 6) break;
+      }
+      if (itemFiles.length) {
+        const entries = (await Promise.all(itemFiles.map(loadFileAsEntry))).filter(Boolean);
+        if (entries.length) {
+          callback(entries);
+          return;
+        }
+      }
+    }
+
+    const uriList = dataTransfer.getData('text/uri-list');
+    const textPlain = dataTransfer.getData('text/plain');
+    const textHtml = dataTransfer.getData('text/html');
+    const url = extractImageUrl(uriList) || extractImageUrl(textPlain) || extractImageUrl(textHtml);
+    if (url) {
+      fetchImageBlob(
+        url,
+        (file, img) => callback([{ file, img }]),
+        (err) => {
+          console.warn('Could not load dropped URL:', err);
+          window.BombUI?.toast('Could not load dropped image link — try pasting the image directly (Ctrl+V).', 'err');
+        }
+      );
+    } else if (dataTransfer.files && dataTransfer.files.length > 0) {
+      window.BombUI?.toast('Unsupported file type. Drop a PNG, JPG, GIF, or video screenshot of a supported game module.', 'err');
+    }
+  }
+
   function handleDataTransfer(dataTransfer, callback) {
     if (!dataTransfer) return;
     claimed.add(dataTransfer);
@@ -139,7 +234,7 @@
         if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|svg)$/i.test(f.name)) {
           const blobUrl = URL.createObjectURL(f);
           const img = new Image();
-          img.onload = () => callback(f, img);
+          img.onload = () => { callback(f, img); scheduleRevoke(blobUrl); };
           img.onerror = () => {
             URL.revokeObjectURL(blobUrl);
             tryUrlFallback();
@@ -161,9 +256,11 @@
         if (item.type.startsWith('image/')) {
           const f = item.getAsFile();
           if (f) {
+            const bUrl = URL.createObjectURL(f);
             const img = new Image();
-            img.onload = () => callback(f, img);
-            img.src = URL.createObjectURL(f);
+            img.onload = () => { callback(f, img); scheduleRevoke(bUrl); };
+            img.onerror = () => { URL.revokeObjectURL(bUrl); };
+            img.src = bUrl;
             return;
           }
         }
@@ -212,6 +309,15 @@
     }
   }
 
+  function feedFilesSequentially(fileInputEl, entries) {
+    if (!fileInputEl || !entries || !entries.length) return;
+    const files = entries.map((x) => x.file || x).filter(Boolean);
+    files.forEach((file, idx) => {
+      if (idx === 0) feedFileToInput(fileInputEl, file);
+      else setTimeout(() => feedFileToInput(fileInputEl, file), idx * 65);
+    });
+  }
+
   function getActiveSection() {
     const active = document.querySelector('.page-section.active');
     return active ? active.id : null;
@@ -222,7 +328,14 @@
     if (targetSec && window.BombWorkspace?.focusSection) {
       window.BombWorkspace.focusSection(targetSec);
     }
-    handleDataTransfer(dataTransfer, (file, img) => deliverToSection(targetSec, file, img));
+    handleDataTransferAll(dataTransfer, (entries) => {
+      if (!entries || !entries.length) return;
+      if (entries.length === 1) {
+        deliverBatchToSection(targetSec, entries);
+      } else {
+        deliverBatchToSection(targetSec, entries);
+      }
+    });
   }
 
   // An image link pasted on the page background: fetch it and hand it to the open module
@@ -238,6 +351,67 @@
     );
   }
 
+  function deliverBatchToSection(secId, entries) {
+    if (!secId || !entries || !entries.length) return;
+
+    if (secId === 'solverSection') {
+      const multiView = document.getElementById('multiMazeView');
+      if (multiView && multiView.style.display !== 'none') {
+        if (typeof window.multiMazeProcessDroppedImages === 'function') {
+          window.multiMazeProcessDroppedImages(entries);
+          return;
+        }
+      } else if (typeof window.handleSingleMazeImages === 'function') {
+        const fallbackSlot = window.pasteTargetSlot === 2 ? 2 : 1;
+        window.handleSingleMazeImages(entries, fallbackSlot);
+        return;
+      }
+    }
+
+    if (secId === 'chessSection' && typeof window.chessProcessFilesAuto === 'function') {
+      window.chessProcessFilesAuto(entries.map((e) => e.file).filter(Boolean));
+      return;
+    }
+
+    if (secId === 'logicSection' && typeof window.readLogicPictureForStage === 'function') {
+      entries.forEach((entry, idx) => {
+        const run = () => window.readLogicPictureForStage(entry.file, entry.img, (window.getLogicNextStage?.() || 1));
+        if (idx === 0) run();
+        else setTimeout(run, idx * 75);
+      });
+      return;
+    }
+
+    // Explicit manual target modules always use single-item delivery
+    if (secId === 'symbolsSection') {
+      deliverToSection(secId, entries[0].file, entries[0].img);
+      return;
+    }
+
+    // Paired/multi-input modules can process all dropped images cleanly in sequence
+    const multiInputMap = {
+      wiresSection: 'wireFileInput',
+      complexWiresSection: 'cwDiagramFileInput',
+      knobsSection: 'knobsManualFile',
+      circuitSection: 'cktFileInput',
+      astrologySection: 'astrologyFileInput',
+      batteriesSection: 'batteriesFileInput',
+      wireplaceSection: 'wireplaceFileInput',
+      laundrySection: 'laundryFileInput',
+      blackjackSection: 'blackjackFileInput',
+      simonsSection: 'simonsFileInput'
+    };
+    if (multiInputMap[secId]) {
+      const input = document.getElementById(multiInputMap[secId]);
+      if (input) {
+        feedFilesSequentially(input, entries);
+        return;
+      }
+    }
+
+    deliverToSection(secId, entries[0].file, entries[0].img);
+  }
+
   function deliverToSection(secId, file, img) {
     if (!secId) return;
     {
@@ -249,9 +423,11 @@
           const multiView = document.getElementById('multiMazeView');
           if (multiView && multiView.style.display !== 'none') {
             // Multi-maze active
-            const masterMaze = document.getElementById('multiMazeDropzone');
-            if (masterMaze && img && typeof window.multiMazeOnFileLoaded === 'function') {
-              // Feed to master maze
+            if (img && typeof window.multiMazeProcessDroppedImage === 'function') {
+              window.multiMazeProcessDroppedImage(img);
+            } else {
+              const input = document.getElementById('multiMazeFileInput');
+              if (file && input) feedFileToInput(input, file);
             }
           } else {
             // Single maze active
@@ -409,7 +585,7 @@
   }
 
   // ── ATTACH TO SPECIFIC DROPZONES ─────────────────────────────────
-  function attachDropzone(elementOrId, onLoaded) {
+  function attachDropzone(elementOrId, onLoaded, options = {}) {
     const el =
       typeof elementOrId === 'string'
         ? document.getElementById(elementOrId)
@@ -436,11 +612,17 @@
       el.classList.remove('active', 'dragover');
       el.style.borderColor = el.dataset.prevBorder || '';
 
-      handleDataTransfer(e.dataTransfer, (file, img) => {
-        if (onLoaded) {
-          onLoaded(file, img);
-        }
-      });
+      if (options.multi) {
+        handleDataTransferAll(e.dataTransfer, (entries) => {
+          if (onLoaded) onLoaded(entries);
+        });
+      } else {
+        handleDataTransfer(e.dataTransfer, (file, img) => {
+          if (onLoaded) {
+            onLoaded(file, img);
+          }
+        });
+      }
     });
   }
 
@@ -504,10 +686,18 @@
       feedFileToInput(document.getElementById('symModInput'), file);
     });
 
-    // Logic dropzone & stage cards
-    attachDropzone('logicDropzone', (file) => {
-      feedFileToInput(document.getElementById('logicFileInput'), file);
-    });
+    // Logic dropzone (supports multi-file batch auto-stage) & explicit stage cards
+    attachDropzone('logicDropzone', (entries) => {
+      if (typeof window.readLogicPictureForStage === 'function') {
+        entries.forEach((entry, idx) => {
+          const run = () => window.readLogicPictureForStage(entry.file, entry.img, window.getLogicNextStage?.() || 1);
+          if (idx === 0) run();
+          else setTimeout(run, idx * 75);
+        });
+      } else {
+        feedFilesSequentially(document.getElementById('logicFileInput'), entries);
+      }
+    }, { multi: true });
     for (let s = 1; s <= 5; s++) {
       attachDropzone('logicStageCard-' + s, (file, img) => {
         if (typeof window.readLogicPictureForStage === 'function') {
@@ -519,27 +709,21 @@
     }
 
     // Circuit, Limbo, Pipes, Astrology, Hangman, Simons, Rubiks, Search, Password, Piano, Switches, Knobs
-    attachDropzone('cirDrop', (file) => feedFileToInput(document.getElementById('cktFileInput'), file));
+    attachDropzone('cirDrop', (entries) => feedFilesSequentially(document.getElementById('cktFileInput'), entries), { multi: true });
     attachDropzone('limboDropzone', (file) => feedFileToInput(document.getElementById('limboFileInput'), file));
     attachDropzone('pipesDropzone', (file) => feedFileToInput(document.getElementById('pipesFileInput'), file));
-    attachDropzone('astrologyDropzone', (file) => feedFileToInput(document.getElementById('astrologyFileInput'), file));
+    attachDropzone('astrologyDropzone', (entries) => feedFilesSequentially(document.getElementById('astrologyFileInput'), entries), { multi: true });
     attachDropzone('hangmanDropzone', (file) => feedFileToInput(document.getElementById('hangmanFileInput'), file));
-    attachDropzone('simonsDropzone', (file) => feedFileToInput(document.getElementById('simonsFileInput'), file));
+    attachDropzone('simonsDropzone', (entries) => feedFilesSequentially(document.getElementById('simonsFileInput'), entries), { multi: true });
     attachDropzone('rbDrop', (file) => feedFileToInput(document.getElementById('rubiksFileInput'), file));
     attachDropzone('srDropzone', (file) => feedFileToInput(document.getElementById('srFileInput'), file));
     attachDropzone('passwordDropzone', (file) => feedFileToInput(document.getElementById('passwordFileInput'), file));
     attachDropzone('pianoDropzone', (file) => feedFileToInput(document.getElementById('pianoFileInput'), file));
     attachDropzone('switchesDropzone', (file) => feedFileToInput(document.getElementById('switchesFileInput'), file));
-    attachDropzone('knobsManualDrop', (file) => feedFileToInput(document.getElementById('knobsManualFile'), file));
+    attachDropzone('knobsManualDrop', (entries) => feedFilesSequentially(document.getElementById('knobsManualFile'), entries), { multi: true });
     attachDropzone('wireManualDrop', (file) => feedFileToInput(document.getElementById('wireManualFile'), file));
 
-    // Single Maze boxes b1 and b2
-    attachDropzone('b1', (file) => {
-      feedFileToInput(document.getElementById('file1'), file);
-    });
-    attachDropzone('b2', (file) => {
-      feedFileToInput(document.getElementById('file2'), file);
-    });
+    // Single Maze boxes b1 & b2 attach directly in solver.html via handleBoxDrop -> handleSingleMazeImages
   }
 
   // ── DOCUMENT-LEVEL GLOBAL SAFETY NET ─────────────────────────────
@@ -589,7 +773,9 @@
     extractImageUrl,
     fetchImageBlob,
     handleDataTransfer,
+    handleDataTransferAll,
     feedFileToInput,
+    feedFilesSequentially,
     attachDropzone,
     initAllDropzones,
   };

@@ -253,6 +253,25 @@ const TRIAL_SNIPPET = `
   transition: color 0.15s;
 }
 #__bombHud .hud-logout:hover { color: #f87171; }
+@media (max-width: 720px) {
+  #__bombHud {
+    top: 8px;
+    right: 8px;
+    padding: 4px 10px 4px 6px;
+    gap: 6px;
+    font-size: 11px;
+    max-width: calc(100vw - 16px);
+  }
+  #__bombHud .hud-avatar {
+    width: 22px;
+    height: 22px;
+  }
+  #__bombHud .hud-approved,
+  #__bombHud .hud-timer {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+}
 </style>
 
 <div id="__bombGate" class="is-hidden">
@@ -600,6 +619,10 @@ const TRIAL_SNIPPET = `
       .then(function(res){ return res.json(); })
       .then(function(data){
         currentStatus = data;
+        window.__bombAuthUser = data;
+        try {
+          window.dispatchEvent(new CustomEvent('ktane:auth-updated', { detail: data }));
+        } catch (e) {}
         if (data.status === 'approved') {
           renderApproved(data);
         } else if (data.status === 'trial') {

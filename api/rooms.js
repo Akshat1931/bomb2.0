@@ -195,8 +195,11 @@ function pruneParticipants(room) {
 
 function pushActivity(room, text) {
   if (!Array.isArray(room.activity)) room.activity = [];
-  room.activity.push({ at: Date.now(), text });
-  if (room.activity.length > 20) room.activity = room.activity.slice(-20);
+  const now = Date.now();
+  const prev = room.activity[room.activity.length - 1];
+  if (prev && prev.text === text && now - (prev.at || 0) < 15000) return;
+  room.activity.push({ at: now, text });
+  if (room.activity.length > 25) room.activity = room.activity.slice(-25);
 }
 
 function publicRoomView(room) {
@@ -285,7 +288,8 @@ module.exports = async function handler(req, res) {
         room.participants.push({ id: pid, name: displayName, lastSeen: Date.now() });
         pushActivity(room, `${displayName} joined`);
       } else {
-        existingP.name = displayName;
+        const prevName = existingP.name;
+        existingP.name = (displayName === 'Agent' && prevName && prevName !== 'Agent') ? prevName : displayName;
         existingP.lastSeen = Date.now();
       }
 
@@ -359,6 +363,33 @@ module.exports = async function handler(req, res) {
         await saveRoom(room, false);
       }
       return res.status(200).json({ ok: true, version: room.version, storage, room: publicRoomView(room) });
+    }
+
+    // ── RENAME PARTICIPANT ──
+    if (req.method === 'POST' && action === 'rename') {
+      const body = await readBody(req);
+      const code = sanitizeCode(body.code);
+      const verified = verify(body.token);
+      if (!verified || verified.code !== code) {
+        return res.status(401).json({ error: 'Unauthorized room session.' });
+      }
+      const { room, storage } = await loadRoom(code);
+      if (!room) return res.status(404).json({ error: 'Room not found.' });
+      if (room.closed) return res.status(410).json({ error: 'Room has been closed.' });
+
+      const sender = (room.participants || []).find((p) => p.id === verified.pid);
+      if (!sender) return res.status(403).json({ error: 'You are no longer in this room.' });
+
+      const newName = sanitizeName(body.displayName);
+      if (newName !== sender.name) {
+        const oldName = sender.name;
+        sender.name = newName;
+        sender.lastSeen = Date.now();
+        room.version = (room.version || 1) + 1;
+        pushActivity(room, `${oldName} renamed to ${newName}`);
+        await saveRoom(room, false);
+      }
+      return res.status(200).json({ ok: true, displayName: newName, version: room.version, storage, room: publicRoomView(room) });
     }
 
     // ── HOST CONTROLS (lock, unlock, kick, transfer, close) ──

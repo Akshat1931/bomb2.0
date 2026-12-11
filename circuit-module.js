@@ -70,11 +70,13 @@
   }
 
   function handleImage(img, dataUri) {
-    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+    const sc = Math.min(1, 1400 / Math.max(w0, h0));
+    const W = Math.max(1, Math.round(w0 * sc)), H = Math.max(1, Math.round(h0 * sc));
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(img, 0, 0, W, H);
     const data = ctx.getImageData(0, 0, W, H).data;
     const c = readCircuit(data, W, H);
 
@@ -330,8 +332,17 @@
     dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
     dz.addEventListener('drop', (e) => {
       e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover');
-      if (window.BombDragDrop) window.BombDragDrop.handleDataTransfer(e.dataTransfer, (f) => { if (f) loadFile(f); });
-      else { const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (f) loadFile(f); }
+      if (window.BombDragDrop && typeof window.BombDragDrop.handleDataTransferAll === 'function') {
+        window.BombDragDrop.handleDataTransferAll(e.dataTransfer, (entries) => {
+          (entries || []).forEach((entry, idx) => {
+            if (!entry?.file) return;
+            if (idx === 0) loadFile(entry.file);
+            else setTimeout(() => loadFile(entry.file), idx * 65);
+          });
+        });
+      } else if (window.BombDragDrop) {
+        window.BombDragDrop.handleDataTransfer(e.dataTransfer, (f) => { if (f) loadFile(f); });
+      } else { const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith('image/')); if (f) loadFile(f); }
     });
     $('cirClear').addEventListener('click', clearAll);
     $('cirAnswer').addEventListener('click', () => {
@@ -370,5 +381,20 @@
     render();
   }
 
-  window.initCircuitModule = function () { buildUI(); };
+  function syncCircuitFromStorage() {
+    const latest = lsGet(MANUAL_KEY);
+    if (latest && latest !== S.manualText) {
+      S.manualText = latest;
+      S.legend = null;
+      const ta = $('cirManualText');
+      if (ta) ta.value = latest;
+      render();
+    }
+  }
+  window.addEventListener('ktane:manuals-synced', syncCircuitFromStorage);
+
+  window.initCircuitModule = function () {
+    syncCircuitFromStorage();
+    buildUI();
+  };
 })();

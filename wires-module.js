@@ -733,6 +733,21 @@
     }
   }
 
-  window.initWiresModule = initWiresModule;
+  function syncWireManualFromStorage() {
+    const latest = lsGet(MANUAL_KEY);
+    if (!latest || !latest.text || latest.text === wireState.rulesText) return;
+    wireState.manual = latest;
+    wireState.rulesText = latest.text;
+    wireState.parsedRules = parseWireRulesText(latest.text);
+    const ta = document.getElementById('wireRulesInput');
+    if (ta) ta.value = latest.text;
+    evaluateWireSequences();
+  }
+  window.addEventListener('ktane:manuals-synced', syncWireManualFromStorage);
+
+  window.initWiresModule = function () {
+    initWiresModule();
+    syncWireManualFromStorage();
+  };
   window.forgetWireManual = forgetWireManual;
 })();

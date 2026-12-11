@@ -886,13 +886,23 @@
         e.preventDefault();
         e.stopPropagation();
         dropzone.classList.remove('active');
-        if (window.BombDragDrop) {
+        if (window.BombDragDrop && typeof window.BombDragDrop.handleDataTransferAll === 'function') {
+          window.BombDragDrop.handleDataTransferAll(e.dataTransfer, (entries) => {
+            (entries || []).forEach((entry, idx) => {
+              if (!entry?.file) return;
+              if (idx === 0) processSlotImage(entry.file, slot);
+              else setTimeout(() => processSlotImage(entry.file, slot), idx * 60);
+            });
+          });
+        } else if (window.BombDragDrop) {
           window.BombDragDrop.handleDataTransfer(e.dataTransfer, (file) => {
             if (file) processSlotImage(file, slot);
           });
         } else {
-          const file = [...(e.dataTransfer?.files || [])].find(f => f.type.startsWith('image/'));
-          if (file) processSlotImage(file, slot);
+          const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/'));
+          files.slice(0, 2).forEach((file, idx) => {
+            setTimeout(() => processSlotImage(file, slot), idx * 60);
+          });
         }
       });
       dropzone.addEventListener('click', () => {
@@ -940,6 +950,14 @@
   }
 
   // ── GLOBAL CONTROLLER FUNCTIONS ───────────────────────────
+  window.chessProcessFilesAuto = function(files) {
+    (files || []).slice(0, 2).forEach((file, idx) => {
+      if (!file) return;
+      if (idx === 0) processSlotImage(file, 1);
+      else setTimeout(() => processSlotImage(file, 1), idx * 60);
+    });
+  };
+
   window.openChessFileDialog = function(slot) {
     const input = document.getElementById(`chessFileInput${slot}`);
     if (input) input.click();

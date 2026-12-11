@@ -145,7 +145,18 @@
     'logicStageInput-2',
     'logicStageInput-3',
     'logicStageInput-4',
-    'logicStageInput-5'
+    'logicStageInput-5',
+    // Manuals & dictionaries synced by room-client / module-specific storage keys
+    'knobsManualInput',
+    'wireRulesInput',
+    'cirManualText',
+    'astroStarText',
+    'hmWordText',
+    'laundryManual',
+    'battleshipText',
+    'whosManualRulesArea',
+    'searchWordsTextarea',
+    'buttonRulesInput'
   ]);
 
   function isTrackableInput(el) {

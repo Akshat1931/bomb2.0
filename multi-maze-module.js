@@ -310,9 +310,10 @@
       // Check image/* first (fastest path)
       for (const file of files) {
         if (file.type.startsWith('image/')) {
+          const bUrl = URL.createObjectURL(file);
           const img = new Image();
-          img.onload = () => callback(img);
-          img.src = URL.createObjectURL(file);
+          img.onload = () => { callback(img); setTimeout(() => { try { URL.revokeObjectURL(bUrl); } catch {} }, 2000); };
+          img.src = bUrl;
           return;
         }
       }
@@ -320,7 +321,7 @@
       const f = files[0];
       const blobUrl = URL.createObjectURL(f);
       const img = new Image();
-      img.onload = () => { callback(img); };
+      img.onload = () => { callback(img); setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch {} }, 2000); };
       img.onerror = () => {
         URL.revokeObjectURL(blobUrl);
         tryUrlFallback();
@@ -336,9 +337,10 @@
         if (item.type.startsWith('image/')) {
           const f = item.getAsFile();
           if (f) {
+            const bUrl = URL.createObjectURL(f);
             const img = new Image();
-            img.onload = () => callback(img);
-            img.src = URL.createObjectURL(f);
+            img.onload = () => { callback(img); setTimeout(() => { try { URL.revokeObjectURL(bUrl); } catch {} }, 2000); };
+            img.src = bUrl;
             return;
           }
         }
@@ -379,6 +381,7 @@
           if (item.type.startsWith('image/')) {
             e.preventDefault();
             const blob = item.getAsFile();
+            const bUrl = URL.createObjectURL(blob);
             const img = new Image();
             img.onload = () => {
               if (!masterMazeImg) {
@@ -386,8 +389,9 @@
               } else {
                 feedDotsToSlot(activeSlotIndex, img);
               }
+              setTimeout(() => { try { URL.revokeObjectURL(bUrl); } catch {} }, 2000);
             };
-            img.src = URL.createObjectURL(blob);
+            img.src = bUrl;
             return;
           }
         }
@@ -901,6 +905,69 @@
         btnEl.textContent = origText;
         btnEl.style.background = '#2563eb';
       }, 1500);
+    });
+  };
+
+  function isMultiMazeDotsImg(img) {
+    if (typeof window.analyzeSingleMazeImage === 'function') {
+      return window.analyzeSingleMazeImage(img).kind === 'dots';
+    }
+    try {
+      if ((img.naturalWidth || 0) > 0 && typeof window.BombLogic?.maze?.isDotsImage === 'function') {
+        return Boolean(window.BombLogic.maze.isDotsImage(img));
+      }
+    } catch {}
+    return false;
+  }
+
+  window.multiMazeProcessDroppedImage = function (img) {
+    if (!img) return;
+    if (!masterMazeImg) {
+      if (isMultiMazeDotsImg(img)) {
+        window.BombUI?.toast('Upload or drop the Master Maze layout first, then slot Dots images.', 'err', 2600);
+        return;
+      }
+      loadMasterMaze(img, currentLayoutKey);
+    } else {
+      feedDotsToSlot(activeSlotIndex, img);
+    }
+  };
+
+  window.multiMazeProcessDroppedImages = function (entries) {
+    const imgs = (entries || []).map((e) => (e && e.img ? e.img : e)).filter(Boolean);
+    if (!imgs.length) return;
+    if (imgs.length === 1) {
+      window.multiMazeProcessDroppedImage(imgs[0]);
+      return;
+    }
+
+    // Separate Dots screenshots from Master Maze walls screenshot regardless of drop order
+    const wallsImgs = [];
+    const dotsImgs = [];
+    imgs.forEach((im) => {
+      if (isMultiMazeDotsImg(im)) dotsImgs.push(im);
+      else wallsImgs.push(im);
+    });
+
+    if (!masterMazeImg) {
+      const masterCandidate = wallsImgs.shift() || imgs[0];
+      loadMasterMaze(masterCandidate, currentLayoutKey);
+      const remainingDots = (masterCandidate === imgs[0] && wallsImgs.length === 0)
+        ? imgs.slice(1)
+        : dotsImgs.concat(wallsImgs);
+      remainingDots.forEach((im, idx) => {
+        setTimeout(() => feedDotsToSlot(idx, im), 60 + idx * 80);
+      });
+      if (remainingDots.length) {
+        window.BombUI?.toast(`Loaded Master Maze + ${remainingDots.length} slot image${remainingDots.length > 1 ? 's' : ''}`, 'ok', 2400);
+      }
+      return;
+    }
+
+    let nextIdx = activeSlotIndex;
+    imgs.forEach((im, idx) => {
+      const targetIdx = Math.min(slotsData.length - 1, nextIdx + idx);
+      setTimeout(() => feedDotsToSlot(targetIdx, im), idx * 70);
     });
   };
 

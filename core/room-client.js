@@ -33,11 +33,36 @@
     onRenderCallbacks: []
   };
 
-  function getSavedName() {
-    try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; }
+  function isPlaceholderName(name, activeCode) {
+    const clean = String(name || '').trim();
+    if (!clean) return true;
+    if (/^(agent|loading\.\.\.|preview mode|approved|trial|guest|token access)$/i.test(clean)) return true;
+    if (activeCode && clean.toUpperCase() === String(activeCode).toUpperCase()) return true;
+    return false;
   }
-  function saveName(name) {
-    try { localStorage.setItem(NAME_KEY, name); } catch {}
+  function getDiscordDisplayName() {
+    try {
+      const auth = window.__bombAuthUser;
+      if (auth && (auth.status === 'approved' || auth.status === 'trial') && auth.username) {
+        const u = String(auth.username).trim();
+        if (!isPlaceholderName(u)) return u.slice(0, 24);
+      }
+      const hudName = document.getElementById('__hudName')?.textContent?.trim() || '';
+      if (!isPlaceholderName(hudName)) return hudName.slice(0, 24);
+    } catch {}
+    return '';
+  }
+  function getSavedName() {
+    try {
+      const raw = localStorage.getItem(NAME_KEY) || '';
+      if (isPlaceholderName(raw)) return '';
+      return raw.trim().slice(0, 24);
+    } catch { return ''; }
+  }
+  function saveName(name, avoidCode) {
+    const clean = String(name || '').trim().slice(0, 24);
+    if (isPlaceholderName(clean, avoidCode)) return;
+    try { localStorage.setItem(NAME_KEY, clean); } catch {}
   }
   function saveSession(s) {
     session = s;
@@ -186,9 +211,14 @@
       if (m.search_words && setInputVal('searchWordsTextarea', m.search_words)) appliedLabels.push('Search');
       if (m.memory_rules && setInputVal('memoryRulesInput', m.memory_rules)) appliedLabels.push('Memory');
 
-      if (appliedLabels.length && window.BombUI) {
-        const lastAct = Array.isArray(activityList) && activityList.length ? activityList[activityList.length - 1].text : '';
-        window.BombUI.toast(lastAct ? `📥 ${lastAct}` : `📥 Synced: ${appliedLabels.join(', ')}`, 'ok', 2800);
+      if (appliedLabels.length) {
+        try {
+          window.dispatchEvent(new CustomEvent('ktane:manuals-synced', { detail: { labels: appliedLabels, state: remoteState } }));
+        } catch {}
+        if (window.BombUI) {
+          const lastAct = Array.isArray(activityList) && activityList.length ? activityList[activityList.length - 1].text : '';
+          window.BombUI.toast(lastAct ? `📥 ${lastAct}` : `📥 Synced: ${appliedLabels.join(', ')}`, 'ok', 2800);
+        }
       }
 
       state.lastPushSig = JSON.stringify(collectFullLocalSyncState());
@@ -216,8 +246,15 @@
     const res = await fetch(url, opts);
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) {
-      // Static server (e.g. npx serve) returned HTML 404/index -> switch cleanly to local tab sync
-      throw new Error('NO_API_SERVER');
+      const host = (window.location && window.location.hostname) || '';
+      const isLocalHost = host === 'localhost' || host === '127.0.0.1' || window.location?.protocol === 'file:';
+      if (isLocalHost || res.status === 404) {
+        // Static dev server returned HTML 404 -> switch cleanly to local multi-tab sync
+        throw new Error('NO_API_SERVER');
+      }
+      const err = new Error(`Server returned HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
     const data = await res.json();
     if (!res.ok) {
@@ -248,8 +285,11 @@
 
   // ── Room Actions ───────────────────────────────────────────────
   async function createRoom(displayName) {
-    const cleanName = (displayName || getSavedName() || 'Agent').trim().slice(0, 24) || 'Agent';
-    saveName(cleanName);
+    const explicit = String(displayName || '').trim().slice(0, 24);
+    if (!isPlaceholderName(explicit)) saveName(explicit);
+    const cleanName = !isPlaceholderName(explicit)
+      ? explicit
+      : (resolveAutoDisplayName() || 'Agent');
     const initialState = collectFullLocalSyncState();
 
     try {
@@ -311,8 +351,11 @@
       if (!silent) window.BombUI?.toast('Enter a room code first', 'err');
       return null;
     }
-    const cleanName = (displayName || getSavedName() || 'Agent').trim().slice(0, 24) || 'Agent';
-    saveName(cleanName);
+    const explicit = String(displayName || '').trim().slice(0, 24);
+    if (!isPlaceholderName(explicit, code)) saveName(explicit, code);
+    const cleanName = !isPlaceholderName(explicit, code)
+      ? explicit
+      : (resolveAutoDisplayName(code) || 'Agent');
 
     try {
       state.localMode = false;
@@ -342,9 +385,15 @@
         }
         state.localMode = true;
         const pid = (session && session.code === code && session.pid) || ('local_' + Math.random().toString(36).slice(2, 8));
-        if (!room.participants.some((p) => p.id === pid)) {
+        const existingLocal = room.participants.find((p) => p.id === pid);
+        if (!existingLocal) {
           room.participants.push({ id: pid, name: cleanName, isHost: false, lastSeen: Date.now() });
           room.activity.push({ at: Date.now(), text: `${cleanName} joined` });
+        } else {
+          if (!(cleanName === 'Agent' && existingLocal.name && existingLocal.name !== 'Agent')) {
+            existingLocal.name = cleanName;
+          }
+          existingLocal.lastSeen = Date.now();
         }
         room.version++;
         map[code] = room;
@@ -503,55 +552,115 @@
     if (reason) window.BombUI?.toast(reason, 'err', 4500);
   }
 
-  async function pollOnce() {
-    if (!session) return;
+  function getDefaultName(activeCode) {
+    const discordName = getDiscordDisplayName();
+    const saved = getSavedName();
+    if (saved && !isPlaceholderName(saved, activeCode)) return saved;
+    if (discordName) return discordName;
+    return '';
+  }
+
+  function resolveAutoDisplayName(activeCode) {
+    return getDefaultName(activeCode) || 'Agent';
+  }
+
+  async function renameSelf(newName, silent = false) {
+    if (!session || !state.connected) return;
+    const cleanName = String(newName || '').trim().slice(0, 24);
+    if (!cleanName) return;
+    if (!isPlaceholderName(cleanName, session.code)) saveName(cleanName, session.code);
+    saveSession({ ...session, displayName: cleanName });
+
     if (state.localMode) {
       const map = getLocalRoomsMap();
       const room = map[session.code];
-      if (!room || room.closed) {
-        handleDisconnect('Room closed by host');
-        return;
-      }
-      if (!room.participants.some((p) => p.id === session.pid)) {
-        handleDisconnect('You were removed from the room');
-        return;
-      }
-      if (room.version !== state.version) {
+      if (room) {
+        const p = room.participants.find((x) => x.id === session.pid);
+        if (p) p.name = cleanName;
+        room.version = (room.version || 1) + 1;
+        map[session.code] = room;
+        saveLocalRoomsMap(map);
         state.room = room;
         state.version = room.version;
-        applyRemoteState(room.state, room.activity);
+        broadcastRoomUpdate();
         notifyUI();
       }
+      if (!silent) window.BombUI?.toast(`Display name updated to ${cleanName}`, 'ok', 1800);
       return;
     }
 
     try {
-      const data = await apiCall('GET', 'poll', null, `code=${encodeURIComponent(session.code)}&since=${state.version}&pid=${encodeURIComponent(session.pid)}`);
-      state.reconnecting = false;
-      state.backoffMs = 1800;
-      if (data.kicked) {
-        handleDisconnect('Removed from room');
-        return;
-      }
-      if (data.changed && data.room) {
-        state.room = data.room;
-        state.version = data.version;
-        if (data.room.closed) {
-          handleDisconnect('Room was closed by the host');
+      const data = await apiCall('POST', 'rename', {
+        code: session.code,
+        token: session.token,
+        displayName: cleanName
+      });
+      state.room = data.room;
+      state.version = Math.max(state.version, data.version || 0);
+      broadcastRoomUpdate();
+      notifyUI();
+      if (!silent) window.BombUI?.toast(`Display name updated to ${cleanName}`, 'ok', 1800);
+    } catch (e) {
+      if (!silent) window.BombUI?.toast(e.message || 'Could not update display name', 'err');
+    }
+  }
+
+  let pollInFlight = null;
+
+  async function pollOnce() {
+    if (!session) return;
+    if (pollInFlight) return pollInFlight;
+    pollInFlight = (async () => {
+      if (state.localMode) {
+        const map = getLocalRoomsMap();
+        const room = map[session.code];
+        if (!room || room.closed) {
+          handleDisconnect('Room closed by host');
           return;
         }
-        applyRemoteState(data.room.state, data.room.activity);
-        notifyUI();
-      }
-    } catch (e) {
-      if (e.status === 404 || e.status === 410) {
-        handleDisconnect('Room expired or closed');
+        if (!room.participants.some((p) => p.id === session.pid)) {
+          handleDisconnect('You were removed from the room');
+          return;
+        }
+        if (room.version !== state.version) {
+          state.room = room;
+          state.version = room.version;
+          applyRemoteState(room.state, room.activity);
+          notifyUI();
+        }
         return;
       }
-      state.reconnecting = true;
-      state.backoffMs = Math.min(10000, Math.round(state.backoffMs * 1.5));
-      notifyUI();
-    }
+
+      try {
+        const data = await apiCall('GET', 'poll', null, `code=${encodeURIComponent(session.code)}&since=${state.version}&pid=${encodeURIComponent(session.pid)}`);
+        state.reconnecting = false;
+        state.backoffMs = 1800;
+        if (data.kicked) {
+          handleDisconnect('Removed from room');
+          return;
+        }
+        if (data.changed && data.room && (data.version || 0) >= state.version) {
+          state.room = data.room;
+          state.version = data.version;
+          if (data.room.closed) {
+            handleDisconnect('Room was closed by the host');
+            return;
+          }
+          applyRemoteState(data.room.state, data.room.activity);
+          notifyUI();
+        }
+      } catch (e) {
+        if (e.status === 404 || e.status === 410) {
+          handleDisconnect('Room expired or closed');
+          return;
+        }
+        state.reconnecting = true;
+        state.backoffMs = Math.min(10000, Math.round(state.backoffMs * 1.5));
+        notifyUI();
+      }
+    })();
+    try { return await pollInFlight; }
+    finally { pollInFlight = null; }
   }
 
   function startPolling() {
@@ -611,19 +720,47 @@
     }
   });
 
-  // Auto-restore room session or ?room=CODE invite param on load
-  function initRoomAutoReconnect() {
+  // Auto-restore room session or auto-join ?room=CODE invite link on load
+  async function initRoomAutoReconnect() {
     const params = new URLSearchParams(window.location.search);
-    const inviteCode = params.get('room');
+    const rawInvite = params.get('room');
+    const inviteCode = rawInvite ? rawInvite.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) : '';
+
     if (inviteCode) {
-      setTimeout(() => {
-        if (typeof window.openRoomModal === 'function') window.openRoomModal(inviteCode.toUpperCase());
-      }, 250);
+      if (session && session.code && session.code !== inviteCode) {
+        await leaveRoom(true);
+      }
+      const name = resolveAutoDisplayName(inviteCode);
+      const joined = await joinRoom(inviteCode, name, false);
+      if (joined) {
+        // Strip ?room= from URL after joining so leaving later won't auto-rejoin on reload
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('room');
+          window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        } catch {}
+      } else if (typeof window.openRoomModal === 'function') {
+        window.openRoomModal(inviteCode);
+      }
     } else if (session && session.code) {
       if (session.local) state.localMode = true;
-      joinRoom(session.code, session.displayName, true);
+      const preferredName = isPlaceholderName(session.displayName, session.code)
+        ? resolveAutoDisplayName(session.code)
+        : session.displayName;
+      joinRoom(session.code, preferredName, true);
     }
   }
+
+  // Upgrade placeholder participant name as soon as Discord auth status resolves
+  window.addEventListener('ktane:auth-updated', () => {
+    const discordName = getDiscordDisplayName();
+    if (!discordName) return;
+    if (session && state.connected && state.room && !getSavedName() && isPlaceholderName(session.displayName, session.code)) {
+      renameSelf(discordName, true);
+    } else {
+      notifyUI();
+    }
+  });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initRoomAutoReconnect);
   else initRoomAutoReconnect();
@@ -631,8 +768,11 @@
   window.BombRooms = {
     getStatus,
     getSavedName,
+    getDefaultName,
+    getDiscordDisplayName,
     createRoom,
     joinRoom,
+    renameSelf,
     pushState,
     hostOp,
     leaveRoom,

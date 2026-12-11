@@ -459,7 +459,18 @@
     update();
   };
 
+  function syncHangmanFromStorage() {
+    const latest = store.get(WORDS_KEY);
+    if (latest && latest !== state.wordText) {
+      state.wordText = latest;
+      if ($('hmWordText')) $('hmWordText').value = latest;
+      update();
+    }
+  }
+  window.addEventListener('ktane:manuals-synced', syncHangmanFromStorage);
+
   window.initHangmanModule = function () {
+    syncHangmanFromStorage();
     injectStyles();
     renderUI();
   };

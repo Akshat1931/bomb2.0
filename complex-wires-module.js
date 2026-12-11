@@ -456,7 +456,15 @@
           e.preventDefault();
           e.stopPropagation();
           dropzone.classList.remove('active');
-          if (window.BombDragDrop) {
+          if (window.BombDragDrop && typeof window.BombDragDrop.handleDataTransferAll === 'function') {
+            window.BombDragDrop.handleDataTransferAll(e.dataTransfer, (entries) => {
+              (entries || []).forEach((entry, idx) => {
+                if (!entry?.file) return;
+                if (idx === 0) handleFile(entry.file);
+                else setTimeout(() => handleFile(entry.file), idx * 65);
+              });
+            });
+          } else if (window.BombDragDrop) {
             window.BombDragDrop.handleDataTransfer(e.dataTransfer, (file) => {
               if (file) handleFile(file);
             });

@@ -851,6 +851,10 @@ function readLogicPicture(img, fallbackStage) {
   say(stage, `Read${count > 0 ? ` (stage ${stage} of ${count}, from the dots)` : ''}: ${text}${unsure ? ' — ⚠ fix the ?' : ''}`, unsure ? '#ff9800' : '#3ddc84');
 }
 
+window.getLogicNextStage = function () {
+  return logicState.nextStage || 1;
+};
+
 window.readLogicPictureForStage = function (file, img, stageNum) {
   if (img) readLogicPicture(img, stageNum);
   else if (file) logicFileToImage(file, im => readLogicPicture(im, stageNum));
@@ -881,8 +885,12 @@ function handleLogicImagePaste(e, stageNum) {
 }
 
 window.handleLogicFile = function (input) {
-  const f = input.files && input.files[0];
-  if (f) logicFileToImage(f, img => readLogicPicture(img, logicState.nextStage || 1));
+  const files = [...(input.files || [])].slice(0, 5);
+  files.forEach((f, idx) => {
+    const run = () => logicFileToImage(f, img => readLogicPicture(img, logicState.nextStage || 1));
+    if (idx === 0) run();
+    else setTimeout(run, idx * 75);
+  });
   input.value = '';
 };
 

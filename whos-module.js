@@ -469,8 +469,7 @@
     const statusEl = document.getElementById('whosOcrStatus');
     if (statusEl) statusEl.innerHTML = `<span style="color:#ffd875;">⏳ Loading image from link...</span>`;
 
-    const img = new Image();
-    img.onload = () => {
+    const applyImg = (img) => {
       whosState.image = img;
       renderImageCanvas();
       document.getElementById('whosDropzone').style.display = 'none';
@@ -478,31 +477,50 @@
       runOcrOnRegions();
     };
 
+    if (window.BombDragDrop && typeof window.BombDragDrop.fetchImageBlob === 'function') {
+      window.BombDragDrop.fetchImageBlob(
+        url,
+        (_file, img) => {
+          if (img) applyImg(img);
+          else if (statusEl) statusEl.innerHTML = `<span style="color:#f44336;">❌ Unable to decode image from link.</span>`;
+        },
+        () => {
+          if (statusEl) statusEl.innerHTML = `<span style="color:#f44336;">❌ Unable to load image from link. Try pasting screenshot directly (Ctrl+V).</span>`;
+        }
+      );
+      return;
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => applyImg(img);
     img.onerror = () => {
       if (statusEl) {
         statusEl.innerHTML = `<span style="color:#f44336;">❌ Unable to load image from link. Try pasting screenshot directly (Ctrl+V).</span>`;
       }
     };
-
     img.src = url;
   };
 
   // ── IMAGE PROCESSING & PRECISE REGION-CROPPED OCR ────────────────
   function processWhosImage(file) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        whosState.image = img;
-        renderImageCanvas();
-        document.getElementById('whosDropzone').style.display = 'none';
-        document.getElementById('whosImageContainer').style.display = 'block';
-        runOcrOnRegions();
-      };
-      img.src = e.target.result;
+    const blobUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(blobUrl);
+      whosState.image = img;
+      renderImageCanvas();
+      document.getElementById('whosDropzone').style.display = 'none';
+      document.getElementById('whosImageContainer').style.display = 'block';
+      runOcrOnRegions();
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(blobUrl);
+      const statusEl = document.getElementById('whosOcrStatus');
+      if (statusEl) statusEl.innerHTML = `<span style="color:#f44336;">❌ Could not decode that file as an image.</span>`;
+    };
+    img.src = blobUrl;
   }
 
   function renderImageCanvas() {
@@ -672,6 +690,7 @@
     renderUI();
     setupUploadEvents();
     whosState.initialized = true;
+    try { window.BombLogic?.search?.preWarmOCR?.(); } catch {}
   };
 
 })();

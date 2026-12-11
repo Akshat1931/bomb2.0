@@ -474,7 +474,26 @@
     update();
   };
 
+  function syncAstrologyFromStorage() {
+    const st = store.get(STARS_KEY);
+    const mp = (() => { try { const j = store.get(MAP_KEY); return j ? JSON.parse(j) : null; } catch (e) { return null; } })();
+    let changed = false;
+    if (st && st !== state.starText) {
+      state.starText = st;
+      state.starsAt = Number(store.get(STARS_AT_KEY)) || Date.now();
+      if ($('astroStarText')) $('astroStarText').value = st;
+      changed = true;
+    }
+    if (mp && JSON.stringify(mp) !== JSON.stringify(state.map)) {
+      state.map = mp;
+      changed = true;
+    }
+    if (changed && $('astroBoard')) update();
+  }
+  window.addEventListener('ktane:manuals-synced', syncAstrologyFromStorage);
+
   window.initAstrologyModule = function () {
+    syncAstrologyFromStorage();
     injectStyles();
     renderUI();
   };

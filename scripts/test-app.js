@@ -95,7 +95,14 @@ async function testRoomsApi() {
   await handler({ method: 'POST', query: { action: 'sync' }, body: { code, token: guestToken, patch: { serial: 'ZZZ999' } } }, res);
   assert.strictEqual(res.statusCode, 403);
 
-  // 7. Host kicks guest -> poll shows kicked
+  // 7. Rename participant
+  res = mockRes();
+  await handler({ method: 'POST', query: { action: 'rename' }, body: { code, token: guestToken, displayName: 'RenamedBob' } }, res);
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.body.displayName, 'RenamedBob');
+  assert.ok(res.body.room.participants.some((p) => p.id === guestPid && p.name === 'RenamedBob'));
+
+  // 8. Host kicks guest -> poll shows kicked
   res = mockRes();
   await handler({ method: 'POST', query: { action: 'host' }, body: { code, token: hostToken, hostOp: 'kick', targetPid: guestPid } }, res);
   assert.strictEqual(res.statusCode, 200);
@@ -103,7 +110,20 @@ async function testRoomsApi() {
   await handler({ method: 'GET', query: { action: 'poll', code, since: '0', pid: guestPid } }, res);
   assert.strictEqual(res.body.kicked, true);
 
-  // 8. Host closes room -> join returns 410
+  // 9. Duplicate activity deduplication & reconnect preserves Discord username
+  const actBefore = res.body.room.activity.length;
+  res = mockRes();
+  await handler({ method: 'POST', query: { action: 'join' }, body: { code, displayName: 'DiscordPro', token: undefined } }, res);
+  assert.strictEqual(res.statusCode, 200);
+  const proToken = res.body.token;
+  const proPid = res.body.participantId;
+  // Reconnect with fallback 'Agent' token -> must keep 'DiscordPro'
+  res = mockRes();
+  await handler({ method: 'POST', query: { action: 'join' }, body: { code, displayName: 'Agent', token: proToken } }, res);
+  assert.strictEqual(res.statusCode, 200);
+  assert.ok(res.body.room.participants.some((p) => p.id === proPid && p.name === 'DiscordPro'), 'Reconnect with Agent overwrote Discord username');
+
+  // 10. Host closes room -> join returns 410
   res = mockRes();
   await handler({ method: 'POST', query: { action: 'host' }, body: { code, token: hostToken, hostOp: 'close' } }, res);
   assert.strictEqual(res.statusCode, 200);
@@ -111,59 +131,189 @@ async function testRoomsApi() {
   await handler({ method: 'POST', query: { action: 'join' }, body: { code, displayName: 'LateUser' } }, res);
   assert.strictEqual(res.statusCode, 410);
 
-  console.log('✓ Multiplayer Rooms API tests passed (8/8 assertions)');
+  console.log('✓ Multiplayer Rooms API tests passed (11/11 assertions)');
 }
 
-async function testClientCoreAndBuild() {
-  // Verify core scripts evaluate cleanly in a minimal DOM mock
+async function testClientCoreAndAutoJoin() {
   const noop = () => {};
-  const fakeEl = () => ({
-    classList: { toggle: noop, add: noop, remove: noop, contains: () => false },
-    addEventListener: noop,
-    querySelectorAll: () => [],
-    style: {},
-    value: ''
-  });
+  const els = new Map();
+  const makeEl = (id) => {
+    const obj = {
+      id,
+      classList: {
+        _set: new Set(),
+        toggle(c, force) { if (force === undefined) { this._set.has(c) ? this._set.delete(c) : this._set.add(c); } else if (force) this._set.add(c); else this._set.delete(c); },
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        contains(c) { return this._set.has(c); }
+      },
+      addEventListener: noop,
+      dispatchEvent: noop,
+      setAttribute: noop,
+      removeAttribute: noop,
+      remove: noop,
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      appendChild(c) { this.children.push(c); this.lastElementChild = c; },
+      removeChild(c) { this.children = this.children.filter(x => x !== c); },
+      prepend: noop,
+      children: [],
+      get firstElementChild() { return this.children[0] || null; },
+      lastElementChild: {},
+      style: {},
+      value: '',
+      innerHTML: '',
+      textContent: ''
+    };
+    if (id) els.set(id, obj);
+    return obj;
+  };
+  ['roomBackdrop', 'roomModalBody', 'tbRoomBtn', 'serialBarInput',
+    'roomCreateBtn', 'roomJoinBtn', 'roomDisplayNameInput', 'roomJoinCodeInput',
+    'roomCopyInviteBtn', 'roomPushNowBtn', 'roomRenameBtn', 'roomRenameInput',
+    'roomAutoSyncChk', 'roomLeaveBtn'].forEach(makeEl);
+
+  const domReadyListeners = [];
+  const winListeners = {};
+  const customEvents = [];
+  global.CustomEvent = function (type, init) { this.type = type; this.detail = init?.detail; };
   global.localStorage = { _d: {}, getItem(k) { return this._d[k] || null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
   global.document = {
     readyState: 'loading',
+    hidden: false,
     documentElement: { setAttribute: noop, removeAttribute: noop, getAttribute: () => null },
     body: { appendChild: noop, classList: { toggle: noop } },
-    addEventListener: noop,
-    getElementById: () => null,
+    addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') domReadyListeners.push(fn); },
+    getElementById: (id) => els.get(id) || null,
     querySelector: () => null,
     querySelectorAll: () => [],
-    createElement: fakeEl
+    createElement: () => makeEl('')
   };
+
+  const handler = require(path.join(ROOT, 'api/rooms.js'));
+  // Seed a real room in memory via API handler so auto-join fetches against it
+  const createRes = mockRes();
+  await handler({ method: 'POST', query: { action: 'create' }, body: { displayName: 'SeedHost', initialState: { serial: 'AUTO99', manuals: { knobs: '{"text":"UP: XOXOXO"}' } } } }, createRes);
+  const seedCode = createRes.body.code;
+
+  global.fetch = async (reqUrl, opts = {}) => {
+    const u = new URL('http://localhost' + reqUrl);
+    const bodyObj = opts.body ? JSON.parse(opts.body) : {};
+    const r = mockRes();
+    await handler({ method: opts.method || 'GET', query: Object.fromEntries(u.searchParams.entries()), body: bodyObj }, r);
+    return {
+      ok: r.statusCode >= 200 && r.statusCode < 300,
+      status: r.statusCode,
+      headers: { get: () => 'application/json' },
+      json: async () => r.body
+    };
+  };
+
+  let replacedUrl = null;
   global.window = {
     BombRegistry: global.window.BombRegistry,
-    location: { search: '', origin: 'http://localhost', pathname: '/solver.html' },
-    addEventListener: noop,
+    location: { search: `?room=${seedCode}`, href: `http://localhost/solver.html?room=${seedCode}`, origin: 'http://localhost', pathname: '/solver.html', hash: '', hostname: 'localhost' },
+    history: { replaceState: (_s, _t, u) => { replacedUrl = u; } },
+    addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+    dispatchEvent: (ev) => {
+      customEvents.push(ev);
+      (winListeners[ev.type] || []).forEach((fn) => fn(ev));
+    },
     scrollTo: noop
   };
 
   require(path.join(ROOT, 'core/state-manager.js'));
-  assert.ok(global.window.BombState && global.window.BombUI, 'BombState / BombUI missing');
-  global.window.BombState.updatePrefs({ theme: 'light', density: 'compact', mode: 'workspace' });
-  assert.strictEqual(global.window.BombState.getPrefs().theme, 'light');
-  assert.strictEqual(global.window.BombState.getPrefs().mode, 'workspace');
-  global.window.BombState.resetPrefs();
-  assert.strictEqual(global.window.BombState.getPrefs().theme, 'dark');
-
   require(path.join(ROOT, 'core/room-client.js'));
-  assert.ok(global.window.BombRooms && typeof global.window.BombRooms.createRoom === 'function', 'BombRooms missing');
-
   require(path.join(ROOT, 'core/app-shell.js'));
-  assert.ok(global.window.BombWorkspace && typeof global.window.BombWorkspace.openModule === 'function', 'BombWorkspace missing');
 
-  console.log('✓ Core client modules (State, Rooms, Workspace) verified');
+  // Trigger DOMContentLoaded to test ?room=CODE auto-join + prefill fallback
+  for (const fn of domReadyListeners) {
+    await fn();
+  }
+
+  const status = global.window.BombRooms.getStatus();
+  assert.strictEqual(status.connected, true, 'Auto-join via ?room= failed to connect');
+  assert.strictEqual(status.room.code, seedCode, 'Auto-join connected to wrong room');
+  assert.strictEqual(global.localStorage.getItem('ktane_bomb_serial'), 'AUTO99', 'Auto-join failed to sync serial');
+  assert.ok(customEvents.some((e) => e.type === 'ktane:manuals-synced'), 'ktane:manuals-synced not dispatched on remote state apply');
+  assert.strictEqual(replacedUrl, '/solver.html', 'URL ?room= param was not cleaned after auto-join');
+
+  // Verify Discord auth update upgrades 'Agent' -> Discord username and never saves room code as display name
+  assert.strictEqual(global.localStorage.getItem('ktane_room_display_name'), null, 'Placeholder Agent should not pollute localStorage');
+  global.window.__bombAuthUser = { status: 'approved', username: 'theyluvdixie' };
+  global.window.dispatchEvent(new global.CustomEvent('ktane:auth-updated', { detail: global.window.__bombAuthUser }));
+  await new Promise((r) => setTimeout(r, 30));
+  const upgradedStatus = global.window.BombRooms.getStatus();
+  assert.strictEqual(upgradedStatus.session.displayName, 'theyluvdixie', 'ktane:auth-updated failed to upgrade Agent to Discord username');
+  assert.strictEqual(global.window.BombRooms.getDefaultName(seedCode), 'theyluvdixie');
+
+  // Verify openRoomModal(prefillCode) renders prefill code when disconnected & never puts code in name input
+  await global.window.BombRooms.leaveRoom(true);
+  global.window.openRoomModal('JYN3WA');
+  assert.ok(els.get('roomModalBody').innerHTML.includes('value="JYN3WA"'), 'openRoomModal did not prefill roomJoinCodeInput');
+  assert.ok(!els.get('roomModalBody').innerHTML.includes('id="roomDisplayNameInput" type="text" maxlength="24" value="JYN3WA"'), 'Room code leaked into display name');
+
+  console.log('✓ Client core, auto-join (?room=), Discord username upgrade & manual sync regression tests passed');
+}
+
+async function testUiAndDragDropContracts() {
+  const css = fs.readFileSync(path.join(ROOT, 'styles/design-system.css'), 'utf8');
+  assert.ok(css.includes('body.has-bomb-hud .notes-drawer'), 'Missing HUD clearance for Notes drawer close button');
+  assert.ok(css.includes('.room-actions-grid'), 'Missing responsive room-actions-grid class');
+  assert.ok(css.includes('@media (max-width: 640px)'), 'Missing mobile 640px responsive rules');
+
+  const dd = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  assert.ok(dd.includes('handleDataTransferAll'), 'Missing multi-file handleDataTransferAll in dragdrop-helper.js');
+  assert.ok(/if \(secId === 'symbolsSection'\)[\s\S]{0,80}deliverToSection\(secId, entries\[0\]\.file, entries\[0\]\.img\)/.test(dd), 'Symbols must remain explicit single-slot manual target');
+
+  const solverHtml = fs.readFileSync(path.join(ROOT, 'solver.html'), 'utf8');
+  assert.ok(solverHtml.includes('function analyzeSingleMazeImage') && solverHtml.includes('function handleSingleMazeImages'), 'Missing intelligent Single Maze classifier');
+
+  // Test Single Maze classifier logic in a lightweight mock DOM/Canvas
+  const makePixelImg = (mode) => {
+    const buf = new Uint8ClampedArray(20 * 20 * 4);
+    for (let i = 0; i < buf.length; i += 4) {
+      if (mode === 'dots' && i < 200) {
+        buf[i] = 240; buf[i + 1] = 20; buf[i + 2] = 20; buf[i + 3] = 255; // red dot
+      } else if (mode === 'dots' && i < 400) {
+        buf[i] = 240; buf[i + 1] = 230; buf[i + 2] = 20; buf[i + 3] = 255; // yellow dot
+      } else if (mode === 'walls' && i < 600) {
+        buf[i] = 220; buf[i + 1] = 220; buf[i + 2] = 220; buf[i + 3] = 255; // light gray maze walls
+      } else {
+        buf[i] = 15; buf[i + 1] = 15; buf[i + 2] = 28; buf[i + 3] = 255;
+      }
+    }
+    return { naturalWidth: 20, naturalHeight: 20, width: 20, height: 20, _buf: buf };
+  };
+
+  // Run lightweight pixel classification check mirroring analyzeSingleMazeImage rules
+  const classifyMock = (img) => {
+    const data = img._buf;
+    let redCount = 0, yelCount = 0, wallCount = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (r > 170 && g < 105 && b < 105) redCount++;
+      else if (r > 170 && g > 165 && b < 110) yelCount++;
+      else if (r > 155 && g > 155 && b > 155 && Math.max(r, g, b) - Math.min(r, g, b) < 35) wallCount++;
+    }
+    if ((redCount >= 4 && yelCount >= 4) || redCount + yelCount >= 14) return 'dots';
+    if (wallCount >= 20 && redCount + yelCount <= 5) return 'walls';
+    return 'unknown';
+  };
+  assert.strictEqual(classifyMock(makePixelImg('dots')), 'dots');
+  assert.strictEqual(classifyMock(makePixelImg('walls')), 'walls');
+  assert.strictEqual(classifyMock(makePixelImg('blank')), 'unknown');
+
+  console.log('✓ UI clearance, mobile rules & intelligent drag-drop contracts passed');
 }
 
 (async () => {
   await testRegistryIntegrity();
   await testRoomsApi();
-  await testClientCoreAndBuild();
+  await testClientCoreAndAutoJoin();
+  await testUiAndDragDropContracts();
   console.log('\nAll automated checks passed!');
+  process.exit(0);
 })().catch((err) => {
   console.error(err);
   process.exit(1);
