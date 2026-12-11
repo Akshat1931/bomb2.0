@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KTaNE Solver Deck</title>
+  <title>Bomb 2.0 — Tactical Defusal Companion</title>
   <!-- Vercel Web Analytics -->
   <script defer src="/_vercel/insights/script.js"></script>
   <script>
@@ -16,45 +16,26 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;700;900&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Outfit:wght@500;700;800;900&display=swap"
     rel="stylesheet">
+  <link rel="stylesheet" href="./styles/design-system.css?v=20261211_v1">
   <style>
     :root {
-      --bg: #07070f;
-      --bg-card: #0e0e1c;
-      --bg-input: #0a0a18;
-      --border: #1e1e32;
-      --border-hover: #35355c;
+      --bg: #0b0d13;
+      --bg-card: #151924;
+      --bg-input: #0a0c12;
+      --border: #232938;
+      --border-hover: #475270;
       --accent: #ffd875;
-      --accent-dim: rgba(255, 216, 117, 0.12);
+      --accent-dim: rgba(245, 197, 66, 0.12);
       --green: #3ddc84;
       --green-dim: rgba(61, 220, 132, 0.12);
-      --red: #ff5f57;
-      --text: #e2e8f0;
-      --text-muted: #64748b;
-      --text-dim: #94a3b8;
+      --red: #ff6b63;
+      --text: #e6ebf4;
+      --text-muted: #64718b;
+      --text-dim: #9aa6be;
       --radius: 10px;
       --radius-lg: 16px;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      padding: 28px 20px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 22px;
-      font-size: 14px;
-      line-height: 1.5;
     }
 
     h1,
@@ -67,77 +48,11 @@
       font-weight: 700;
     }
 
-    /* ── Site Header ─────────────────────────── */
+    /* ── Site Header (hosts serial-bar.js inside topbar) ──────── */
     .site-header {
       display: flex;
-      flex-direction: column;
       align-items: center;
-      gap: 4px;
-    }
-
-    h1 {
-      color: var(--accent);
-      font-size: 22px;
-      font-weight: 900;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-    }
-
-    .site-tagline {
-      font-size: 12px;
-      color: var(--text-muted);
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-    }
-
-    /* ── Nav ─────────────────────────────────── */
-    .topnav {
-      display: flex;
-      gap: 4px;
-      justify-content: center;
-      background: var(--bg-card);
-      padding: 5px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      flex-wrap: wrap;
-      max-width: 900px;
-      width: 100%;
-    }
-
-    .nav-link {
-      border: none;
-      background: transparent;
-      color: var(--text-muted);
-      padding: 7px 16px;
-      border-radius: 999px;
-      cursor: pointer;
-      font-family: 'Inter', sans-serif;
-      font-weight: 500;
-      font-size: 13px;
-      letter-spacing: 0.2px;
-      transition: color 0.15s, background 0.15s;
-    }
-
-    .nav-link:hover {
-      color: var(--text);
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    .nav-link.active {
-      background: var(--accent);
-      color: #08080f;
-      font-weight: 700;
-    }
-
-    /* ── Page Sections ───────────────────────── */
-    .page-section {
-      display: none;
-      width: 100%;
-      max-width: 900px;
-    }
-
-    .page-section.active {
-      display: block;
+      gap: 8px;
     }
 
     /* ── Maze Solver Section ─────────────────── */
@@ -940,71 +855,107 @@
   </style>
 </head>
 
-<body>
+<body class="app-body">
 
-  <div class="site-header">
-    <h1>KTaNE Solver Deck</h1>
-    <span class="site-tagline">Keep Talking and Nobody Explains — Module Helper</span>
-  </div>
+  <button id="zenExitPill" class="zen-exit-pill" type="button" title="Exit Distraction-Free Mode (Esc)">✕ Exit Zen</button>
 
-  <div class="topnav">
-    <button class="nav-link active" type="button" data-target="solverSection"
-      onclick="showSection('solverSection')">Maze Solver</button>
-    <button class="nav-link" type="button" data-target="vennSection" onclick="showSection('vennSection')">Venn
-      Diagram</button>
-    <button class="nav-link" type="button" data-target="logicSection" onclick="showSection('logicSection')">Logic
-      Solver</button>
-    <button class="nav-link" type="button" data-target="morseSection" onclick="showSection('morseSection')">Morse
-      Solver</button>
-    <button class="nav-link" type="button" data-target="switchesSection"
-      onclick="showSection('switchesSection')">Switches Solver</button>
-    <button class="nav-link" type="button" data-target="searchSection" onclick="showSection('searchSection')">Search
-      Solver</button>
-    <button class="nav-link" type="button" data-target="knobsSection" onclick="showSection('knobsSection')">Knobs
-      Solver</button>
-    <button class="nav-link" type="button" data-target="memorySection" onclick="showSection('memorySection')">Memory
-      Solver</button>
-    <button class="nav-link" type="button" data-target="passwordSection"
-      onclick="showSection('passwordSection')">Password Solver</button>
-    <button class="nav-link" type="button" data-target="pianoSection" onclick="showSection('pianoSection')">Piano
-      Solver</button>
-    <button class="nav-link" type="button" data-target="buttonSection" onclick="showSection('buttonSection')">The
-      Button</button>
-    <button class="nav-link" type="button" data-target="whosSection" onclick="showSection('whosSection')">Who's on
-      First</button>
-    <button class="nav-link" type="button" data-target="wiresSection" onclick="showSection('wiresSection')">Wire
-      Sequences</button>
-    <button class="nav-link" type="button" data-target="circuitSection" onclick="showSection('circuitSection')">Circuit
-      Solver</button>
-    <button class="nav-link" type="button" data-target="nqueenSection" onclick="showSection('nqueenSection')">N Queen</button>
-    <button class="nav-link" type="button" data-target="complexWiresSection" onclick="showSection('complexWiresSection')">Complex Wires</button>
-    <button class="nav-link" type="button" data-target="chessSection" onclick="showSection('chessSection')">Chess</button>
-    <button class="nav-link" type="button" data-target="minesweeperSection" onclick="showSection('minesweeperSection')">Mines</button>
-    <button class="nav-link" type="button" data-target="symbolsSection" onclick="showSection('symbolsSection')">Symbols</button>
-    <button class="nav-link" type="button" data-target="limboSection" onclick="showSection('limboSection')">Limbo</button>
-    <button class="nav-link" type="button" data-target="pipesSection" onclick="showSection('pipesSection')">Pipes</button>
-    <button class="nav-link" type="button" data-target="astrologySection" onclick="showSection('astrologySection')">Astrology</button>
-    <button class="nav-link" type="button" data-target="hangmanSection" onclick="showSection('hangmanSection')">Hangman</button>
-    <button class="nav-link" type="button" data-target="simonsSection" onclick="showSection('simonsSection')">Simon Says</button>
-    <button class="nav-link" type="button" data-target="rubiksSection" onclick="showSection('rubiksSection')">Rubik's Cube</button>
-    <button class="nav-link" type="button" data-target="blackjackSection" onclick="showSection('blackjackSection')">Blackjack</button>
-    <button class="nav-link" type="button" data-target="batteriesSection" onclick="showSection('batteriesSection')">Batteries</button>
-    <button class="nav-link" type="button" data-target="wireplaceSection" onclick="showSection('wireplaceSection')">Wire Placement</button>
-    <button class="nav-link" type="button" data-target="laundrySection" onclick="showSection('laundrySection')">Laundry</button>
-    <button class="nav-link" type="button" data-target="battleshipSection" onclick="showSection('battleshipSection')">Battleship</button>
-    <button class="nav-link" type="button" data-target="helpSection" onclick="showSection('helpSection')">Help</button>
-    <button class="nav-link" type="button" data-target="aboutSection"
-      onclick="showSection('aboutSection')">About</button>
-  </div>
+  <div class="app-frame">
+    <!-- Collapsible Navigation Sidebar -->
+    <aside id="appSidebar" class="app-sidebar" aria-label="Module Navigation">
+      <div class="sb-brand">
+        <div class="sb-logo">
+          <span class="sb-logo-mark">💣</span>
+          <span>BOMB 2.0</span>
+        </div>
+        <span class="sb-version">30 MODS</span>
+      </div>
+      <div class="sb-search-wrap">
+        <input id="sbSearchInput" class="sb-search" type="search" placeholder="Filter modules (e.g. wof, cw, gif)..." autocomplete="off">
+      </div>
+      <div id="sbCats" class="sb-cats"></div>
+      <div id="sbList" class="sb-scroll"></div>
+      <div class="sb-footer">
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="tb-btn" style="flex:1; justify-content:center;" onclick="window.BombWorkspace.openModule('helpSection')">📘 Manual</button>
+          <button type="button" class="tb-btn" style="flex:1; justify-content:center;" onclick="window.BombWorkspace.openCommandPalette()">⌘ Search</button>
+        </div>
+      </div>
+    </aside>
+    <div id="sbMobileScrim" class="sb-mobile-scrim"></div>
+
+    <!-- Main Workspace Area -->
+    <div class="app-main">
+      <header id="appTopbar" class="app-topbar">
+        <div class="tb-left">
+          <button id="tbSidebarBtn" type="button" class="tb-btn" title="Toggle Sidebar (Ctrl+B)">☰</button>
+          <button id="tbBackBtn" type="button" class="tb-btn" title="Back" disabled>←</button>
+          <button id="tbFwdBtn" type="button" class="tb-btn" title="Forward" disabled>→</button>
+          <button id="tbCmdBtn" type="button" class="tb-btn" title="Command Palette (Ctrl+K)">
+            <span>🔍 Jump to module…</span>
+            <span class="tb-kbd">Ctrl+K</span>
+          </button>
+          <div class="site-header tb-serial"></div>
+        </div>
+
+        <div class="tb-right">
+          <div class="mode-switch" role="group" aria-label="Navigation Mode">
+            <button id="tbModeSingle" type="button" class="on" title="Mode A: Dedicated view per module">Single</button>
+            <button id="tbModeWorkspace" type="button" title="Mode B: Append modules to continuous workspace">Workspace</button>
+          </div>
+          <button id="tbUndoBtn" type="button" class="tb-btn" title="Undo (Ctrl+Z)">↶</button>
+          <button id="tbRedoBtn" type="button" class="tb-btn" title="Redo (Ctrl+Y)">↷</button>
+          <button id="tbRoomBtn" type="button" class="tb-btn" title="Multiplayer Room &amp; Shared Manuals">👥 Room</button>
+          <button id="tbNotesBtn" type="button" class="tb-btn" title="Notes &amp; Edgework Reminders (Ctrl+.)">📝 Notes</button>
+          <button id="tbThemeBtn" type="button" class="tb-btn" title="Toggle Dark / Light Theme">☾ Dark</button>
+          <button id="tbDensityBtn" type="button" class="tb-btn" title="Toggle Display Density">Cozy</button>
+          <button id="tbZenBtn" type="button" class="tb-btn" title="Distraction-Free Mode (Alt+Z)">⛶</button>
+          <button id="tbSettingsBtn" type="button" class="tb-btn" title="Preferences &amp; Shortcuts">⚙</button>
+        </div>
+      </header>
+
+      <!-- Pinned & Quick Access Strip -->
+      <nav id="quickStrip" class="quick-strip" aria-label="Pinned and quick modules"></nav>
+
+      <main class="app-content">
+        <!-- Mode B Continuous Workspace Dock -->
+        <div id="wsDock" class="ws-dock">
+          <div id="wsDockPills" class="ws-dock-pills"></div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button id="wsExpandAllBtn" type="button" class="tb-btn">Expand All</button>
+            <button id="wsCollapseAllBtn" type="button" class="tb-btn">Collapse All</button>
+            <button id="wsClearAllBtn" type="button" class="tb-btn" style="color:var(--red); border-color:var(--red-border);">Clear All</button>
+          </div>
+        </div>
+
+        <div id="wsEmptyState" class="ws-empty" style="display:none;">
+          <div style="font-size:28px; margin-bottom:8px;">◈</div>
+          <h3 style="margin:0 0 6px; color:var(--text-strong);">Continuous Workspace is Empty</h3>
+          <p style="margin:0 0 14px; font-size:13px;">Select any module from the sidebar or press <kbd>Ctrl+K</kbd> to append it here.</p>
+          <button type="button" class="mk-btn gold" onclick="window.BombWorkspace.openModule('solverSection')">+ Open Maze Solver</button>
+        </div>
+
+        <div id="workspaceStage" class="ws-stage">
 
   <section id="solverSection" class="page-section active">
+    <div class="mod-shell">
+      <div class="ui-module-intro" style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+        <div>
+          <div class="ui-eyebrow">— MAZE NAVIGATION SOLVER</div>
+          <h2 class="ui-title">Maze Vision (8×8 &amp; Multi-Maze)</h2>
+          <p class="ui-sub">Upload or paste the Dots screenshot (Red start, Yellow goal) and Walls screenshot to compute the shortest WASD path.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="mk-btn" onclick="resetSingleMaze()">↺ Clear Maze</button>
+        </div>
+      </div>
+
     <!-- Sub-tab toggle for Single Maze vs Multi Maze -->
     <div class="maze-subtabs-wrap" style="display:flex; justify-content:center; margin-bottom: 20px;">
-      <div style="background: rgba(14, 14, 30, 0.85); border: 1px solid #2d2d54; padding: 4px; border-radius: 12px; display: inline-flex; gap: 6px;">
+      <div style="background: var(--bg-surface); border: 1px solid var(--border); padding: 4px; border-radius: 12px; display: inline-flex; gap: 6px;">
         <button type="button" id="subtabSingleMazeBtn" class="maze-subtab-btn active" onclick="switchMazeView('single')" style="padding: 8px 18px; border-radius: 8px; border: 1px solid transparent; background: #f5c542; color: #0e0e1e; font-weight: 700; font-size: 13px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; gap: 6px;">
           <span>🔲 Single Maze</span>
         </button>
-        <button type="button" id="subtabMultiMazeBtn" class="maze-subtab-btn" onclick="switchMazeView('multi')" style="padding: 8px 18px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: #a0a0c0; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; gap: 6px;">
+        <button type="button" id="subtabMultiMazeBtn" class="maze-subtab-btn" onclick="switchMazeView('multi')" style="padding: 8px 18px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text-dim); font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; gap: 6px;">
           <span>🔲🔲 Multi Maze</span>
         </button>
       </div>
@@ -1074,11 +1025,16 @@
 
     <!-- Multi Maze Mode -->
     <div id="multiMazeView" style="display:none;"></div>
+    </div>
   </section>
 
   <section id="vennSection" class="page-section">
     <div class="venn-shell">
-      <h2 style="color:#f5c542; text-align:center; margin-bottom:16px;">Venn Diagram</h2>
+      <div class="ui-module-intro" style="text-align:center;">
+        <div class="ui-eyebrow">— SET LOGIC &amp; DIAGRAM READER</div>
+        <h2 class="ui-title">Venn Diagram</h2>
+        <p class="ui-sub">Paste a Venn screenshot (<kbd>Ctrl+V</kbd>) or click regions below to toggle shaded vs non-shaded areas.</p>
+      </div>
 
       <div class="venn-tools" style="justify-content:center; margin-bottom:16px;">
         <label style="color:#ddd; font-size:13px; gap:8px; display:inline-flex; align-items:center;">
@@ -1615,11 +1571,15 @@
   </section>
 
   <section id="buttonSection" class="page-section">
-    <div
-      style="max-width:900px; margin:auto; background:#0e0e1e; padding:24px; border-radius:16px; border:1px solid #1a1a36; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-      <h2
-        style="color:#f5c542; text-align:center; margin-top:0; margin-bottom:20px; font-family:'Outfit', sans-serif; font-size:26px;">
-        The Button Solver</h2>
+    <div class="mod-shell">
+      <div class="ui-module-intro" style="display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:12px;">
+        <div>
+          <div class="ui-eyebrow">— DYNAMIC CHECKLIST &amp; TIMING</div>
+          <h2 class="ui-title">The Button</h2>
+          <p class="ui-sub">Paste the round checklist and a button screenshot to compute exact hold/release timing.</p>
+        </div>
+        <button type="button" class="mk-btn" onclick="['buttonColorSelect','buttonLabelInput','buttonTotalInput','buttonNonNeedyInput','buttonNeedyInput','buttonModsInput'].forEach(id=>{const el=document.getElementById(id);if(el){el.value='';el.dispatchEvent(new Event('input'));}});">↺ Reset Inputs</button>
+      </div>
 
       <!-- Collapsible Quick Guide -->
       <details style="background:#121226; border:1px solid #282845; border-radius:10px; padding:10px 14px; margin-bottom:18px; font-size:13px; color:#bbb;">
@@ -1743,439 +1703,69 @@
   </section>
 
   <section id="helpSection" class="page-section">
-    <div
-      style="max-width:1100px; margin:auto; background:#0e0e1e; padding:28px 24px; border-radius:16px; border:1px solid #1a1a36; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-      
-      <!-- Header -->
-      <div style="text-align:center; margin-bottom:28px;">
-        <h2 style="color:#f5c542; margin:0 0 8px; font-family:'Outfit', sans-serif; font-size:28px; font-weight:700;">
-          📘 KTaNE Defusal Operations Manual
-        </h2>
-        <p style="color:#8a8ea3; font-size:14px; margin:0 auto; max-width:650px; line-height:1.6;">
-          Complete guide for all 14 modules. Includes fast keyboard shortcuts, screenshot-to-solve tips, occurrence rules, and edge-case reminders.
+    <div class="mod-shell">
+      <div class="ui-module-intro" style="text-align:center; margin-bottom:22px;">
+        <div class="ui-eyebrow">— COMPLETE REFERENCE GUIDE</div>
+        <h2 class="ui-title">📘 Bomb 2.0 Defusal Operations Manual</h2>
+        <p class="ui-sub" style="margin:0 auto;">
+          Complete searchable guide for all 30 modules, OCR workflows, dual workspace modes, multiplayer manual sharing, and keyboard shortcuts.
         </p>
       </div>
 
       <!-- Search & Category Filters -->
-      <div style="background:#131328; padding:16px 20px; border-radius:12px; border:1px solid #222244; margin-bottom:24px;">
-        <div style="display:flex; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
+      <div class="mk-card" style="margin-bottom:20px;">
+        <div style="display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
           <input type="text" id="helpFilterInput" oninput="filterHelpCards(this.value)"
-            placeholder="🔍 Search guide by module name, shortcut, or rules (e.g. wire, who, 1ra, morse, button, memory)..."
-            style="flex:1; min-width:240px; padding:12px 16px; background:#0a0a16; border:1px solid #333366; color:#fff; border-radius:8px; font-size:14px; outline:none;">
-          <button type="button" class="upload-btn" style="margin-top:0; padding:10px 18px; font-size:13px;" onclick="document.getElementById('helpFilterInput').value=''; filterHelpCards('');">Clear</button>
+            placeholder="🔍 Search all 30 modules by name, alias, or OCR capability (e.g. wire, wof, gif, chess, circuit)..."
+            style="flex:1; min-width:240px; padding:10px 14px; font-size:13.5px;">
+          <button type="button" class="mk-btn" onclick="document.getElementById('helpFilterInput').value=''; filterHelpCards('');">Clear</button>
         </div>
-        
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <span style="color:#888; font-size:12px; font-weight:600; text-transform:uppercase; margin-right:4px;">Filter:</span>
-          <button type="button" class="help-cat-btn active" onclick="filterHelpCategory('all', this)"
-            style="padding:6px 14px; border-radius:6px; font-size:12px; border:1px solid #f5c542; background:#f5c542; color:#0e0e1e; font-weight:700; cursor:pointer;">All (25)</button>
-          <button type="button" class="help-cat-btn" onclick="filterHelpCategory('wires', this)"
-            style="padding:6px 14px; border-radius:6px; font-size:12px; border:1px solid #2d2d54; background:#1a1a36; color:#aaa; cursor:pointer;">Wires & Circuits</button>
-          <button type="button" class="help-cat-btn" onclick="filterHelpCategory('words', this)"
-            style="padding:6px 14px; border-radius:6px; font-size:12px; border:1px solid #2d2d54; background:#1a1a36; color:#aaa; cursor:pointer;">Words & Memory</button>
-          <button type="button" class="help-cat-btn" onclick="filterHelpCategory('signals', this)"
-            style="padding:6px 14px; border-radius:6px; font-size:12px; border:1px solid #2d2d54; background:#1a1a36; color:#aaa; cursor:pointer;">Signals & Decoders</button>
-          <button type="button" class="help-cat-btn" onclick="filterHelpCategory('puzzles', this)"
-            style="padding:6px 14px; border-radius:6px; font-size:12px; border:1px solid #2d2d54; background:#1a1a36; color:#aaa; cursor:pointer;">Puzzles & Maze</button>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" id="helpCatFilters">
+          <span class="mk-label" style="margin-right:4px;">Category:</span>
+          <button type="button" class="help-cat-btn sb-cat-chip on" onclick="filterHelpCategory('all', this)">All (30)</button>
+          <button type="button" class="help-cat-btn sb-cat-chip" onclick="filterHelpCategory('wires', this)">Wires &amp; Circuits</button>
+          <button type="button" class="help-cat-btn sb-cat-chip" onclick="filterHelpCategory('words', this)">Words &amp; Text</button>
+          <button type="button" class="help-cat-btn sb-cat-chip" onclick="filterHelpCategory('signals', this)">Signals &amp; Audio</button>
+          <button type="button" class="help-cat-btn sb-cat-chip" onclick="filterHelpCategory('puzzles', this)">Visual &amp; Grids</button>
         </div>
       </div>
 
       <!-- Universal Quick-Defusal Card -->
-      <div style="background:linear-gradient(135deg, rgba(245,197,66,0.12) 0%, rgba(20,20,45,0.9) 100%); border:1px solid rgba(245,197,66,0.3); border-radius:12px; padding:18px 22px; margin-bottom:24px;">
-        <h3 style="color:#f5c542; margin-top:0; margin-bottom:10px; font-size:16px; display:flex; align-items:center; gap:8px;">
-          <span>⚡ Universal Speed-Defusal Tips</span>
-        </h3>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; color:#ddd; font-size:13px; line-height:1.6;">
+      <div class="mk-banner" style="margin-bottom:20px;">
+        <div class="mk-banner-lbl" style="margin-bottom:8px;">⚡ Universal Speed-Defusal Tips</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; font-size:12.5px; line-height:1.55;">
           <div>
-            <strong style="color:#fff;">📋 Instant Screenshot Pasting (Ctrl+V):</strong><br>
-            Hit <kbd style="background:#1a1a36; border:1px solid #333366; padding:2px 6px; border-radius:4px;">Win+Shift+S</kbd> or <kbd style="background:#1a1a36; border:1px solid #333366; padding:2px 6px; border-radius:4px;">PrtScn</kbd> in-game, click on any module tab, and press <kbd style="background:#1a1a36; border:1px solid #333366; padding:2px 6px; border-radius:4px;">Ctrl+V</kbd>. The solver processes OCR and image recognition automatically!
+            <strong>📋 Instant Paste &amp; Drop:</strong><br>
+            Press <kbd>Ctrl+V</kbd> anywhere to paste screenshots, GIFs, or Discord CDN links into the active module. In Workspace Mode, click any panel to target it or drop straight onto it.
           </div>
           <div>
-            <strong style="color:#fff;">⌨️ Fast Wire Sequences Keyboard Input:</strong><br>
-            On the Wire Sequences tab, type shorthand like <code style="color:#f5c542;">1RA 2RB 3BC</code> or <code style="color:#f5c542;">1BLACKC</code> and press <kbd style="background:#1a1a36; border:1px solid #333366; padding:2px 6px; border-radius:4px;">Enter</kbd>. Hit <kbd style="background:#1a1a36; border:1px solid #333366; padding:2px 6px; border-radius:4px;">Shift+Enter</kbd> to jump straight to the next stage!
+            <strong>⊞ Dual Navigation Modes:</strong><br>
+            Use <strong>Single</strong> mode for focused solving or switch to <strong>Workspace</strong> mode to stack multiple modules simultaneously without losing entered data.
           </div>
           <div>
-            <strong style="color:#fff;">📝 Dynamic Rules Seed Support:</strong><br>
-            Playing a custom rule seed? Modules featuring game manual variations have editable rule textareas that parse changes on the fly.
+            <strong>👥 Multiplayer Rooms:</strong><br>
+            Create a room with a 6-character code to sync bomb serial numbers, edgework, dynamic game manuals, and shared notes across teammates in real time.
           </div>
         </div>
       </div>
 
-      <!-- Grid of 14 Module Guide Cards -->
-      <div id="helpCardsGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap:18px;">
+      <!-- Dynamic 30-Module Guide Grid -->
+      <div id="helpCardsGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:14px;"></div>
 
-        <!-- 1. Wire Sequences -->
-        <div class="help-module-card" data-category="wires" data-keywords="wire sequences wires sequence red blue black 1ra 2rb 3bc 1blackc stage panel occurrence"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🧵 Wire Sequences</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Wires</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> 5 consecutive panels with up to 3 wires each. Occurrence counts (1st Red, 2nd Red, etc.) accumulate across <em>all 5 panels</em>.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Fast Input:</strong> Type in the quick input box: <code style="color:#f5c542;">1RA 2RB 3BC</code> (Wire 1 Red->A, Wire 2 Red->B, Wire 3 Blue->C) or single wires like <code style="color:#f5c542;">1BLACKC</code> and hit <kbd style="background:#222; padding:2px 4px; border-radius:3px;">Enter</kbd>.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Controls:</strong> Click <strong>Next Stage ➔</strong> (or press <kbd style="background:#222; padding:2px 4px; border-radius:3px;">Shift+Enter</kbd>) to advance. Clear Stage clears current panel wires.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Screenshot:</strong> Paste panel screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) for automatic wire detection.</p>
-          </div>
-        </div>
-
-        <!-- 2. Maze Solver -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="maze solver dots walls grid path shortest route navigation"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔴🟡 Maze Solver</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Finds the shortest path from start dot (Red) to target dot (Yellow) through circular/grid mazes.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Slot 1 (Dots):</strong> Click Slot 1, paste or upload screenshot with the dots visible.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Slot 2 (Maze):</strong> Click Slot 2, paste or upload screenshot of the maze walls.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Result:</strong> Solves automatically in milliseconds, rendering the bright green path and printing exact directional steps (e.g. <code>UP 2, RIGHT 3</code>).</p>
-          </div>
-        </div>
-
-        <!-- 3. Venn Diagram / Complicated Wires -->
-        <div class="help-module-card" data-category="wires" data-keywords="venn diagram complicated wires star led red blue cut"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">⭕ Venn / Complicated Wires</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Wires</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Decides whether to cut each wire based on colors (Red/Blue/White), Star symbol (★), and LED light.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the Venn diagram screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) or click regions on the canvas to toggle shaded/unshaded.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Cut Letters:</strong> <code>C</code> = Cut, <code>D</code> = Do Not Cut, <code>S</code> = Cut if serial even, <code>P</code> = Cut if parallel port, <code>B</code> = Cut if 2+ batteries.</p>
-          </div>
-        </div>
-
-        <!-- 4. Logic Solver -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="logic solver propositional alpha beta gamma delta truth values variables"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">⚡ Logic Solver</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Evaluates boolean propositional logic equations for 4 sequential stages (α, β, γ, δ).</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Variables:</strong> Paste variable assignments (e.g. <code style="color:#f5c542;">P = T, Q = T, R = F</code>) in the sidebar or add individual custom variables.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Stages:</strong> Enter expression (or paste screenshot directly into the input). Live preview validates syntax and computes the output immediately.</p>
-          </div>
-        </div>
-
-        <!-- 5. Morse Code -->
-        <div class="help-module-card" data-category="signals" data-keywords="morse code radio frequency light blink mhz tuner shell halls slick"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">📻 Morse Code</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Signals</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> An orange light blinks a repeating word in Morse code. Find the word and tune to its frequency.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Input:</strong> Watch the light and tap dots (.) and dashes (-) or enter letters. Solver narrows down the 16 possible words.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Transmission:</strong> Tune the radio dial to the matching frequency (between 3.505 MHz and 3.600 MHz) and press TX.</p>
-          </div>
-        </div>
-
-        <!-- 6. Switches Module -->
-        <div class="help-module-card" data-category="wires" data-keywords="switches solver toggle 5 switches led state flip sequence path safe"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🎚️ Switches Module</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Wires</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> 5 toggle switches with 5 LEDs above them. Flip switches to reach the target LED state without short-circuiting.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Input:</strong> Toggle switch handles to match current bomb state, and click target LEDs to match goal pattern.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Solution:</strong> Solver outputs the safe step-by-step flip order with Prev/Next step-by-step navigation.</p>
-          </div>
-        </div>
-
-        <!-- 7. Search Solver -->
-        <div class="help-module-card" data-category="words" data-keywords="search solver words password dictionary letter filter pattern"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔍 Search / Word Finder</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Ultra-fast dictionary and pattern solver for 5-letter password puzzles and letter grids.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Pattern Search:</strong> Use dots for unknown letters (e.g. <code style="color:#f5c542;">..A.T</code>) to find matches like <code>PLANT</code>, <code>SMART</code>.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Entering just 2 or 3 known letters usually isolates the solution word immediately.</p>
-          </div>
-        </div>
-
-        <!-- 8. Knobs Solver -->
-        <div class="help-module-card" data-category="signals" data-keywords="knobs solver leds 12 up down left right orientation rotary switch"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🎛️ Knobs Solver</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Signals</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> 12 LEDs arranged in two 3x2 grids (left and right). The lit LED pattern dictates the rotary knob direction.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Manual Picture:</strong> The table changes every game — paste the manual picture (UP / DOWN / LEFT / RIGHT panels) once with <kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>; it is read into the table and remembered for the game.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Click the LEDs on the screen to match the lit lights on the bomb.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Result:</strong> Highlights the exact direction: <strong style="color:#f5c542;">UP</strong>, <strong style="color:#f5c542;">DOWN</strong>, <strong style="color:#f5c542;">LEFT</strong>, or <strong style="color:#f5c542;">RIGHT</strong>.</p>
-          </div>
-        </div>
-
-        <!-- 9. Memory Module -->
-        <div class="help-module-card" data-category="words" data-keywords="memory solver 5 stages display position label history recall"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🧠 Memory Module</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> 5 stages. You must remember earlier button positions and button labels across each stage.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Rule Note:</strong> <em style="color:#f5c542;">Position</em> = 1st, 2nd, 3rd, or 4th button from left. <em style="color:#f5c542;">Label</em> = number printed on the button face.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Automation:</strong> Enter the display number and 4 button labels. The solver highlights which button to press and auto-stores your history!</p>
-          </div>
-        </div>
-
-        <!-- 10. Password Solver -->
-        <div class="help-module-card" data-category="words" data-keywords="password solver 5 letters wheels dials rotary wordlist"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔑 Password Solver</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> 5 letter dials. Find the single word from the official 35-word dictionary that can be formed.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Fast Defusal:</strong> Check column 1 and column 2 letters first. Enter them in the solver to eliminate nearly all invalid candidates.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Result:</strong> Instantly displays the solution word. Set each dial to that word and click Submit.</p>
-          </div>
-        </div>
-
-        <!-- 11. Piano Keys -->
-        <div class="help-module-card" data-category="signals" data-keywords="piano solver keys musical notes sheet clef treble bass chord progression"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🎹 Piano Keys</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Signals</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> A musical staff shows 3 notes with either a Treble Clef (🎼) or Bass Clef (𝄢).</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Input:</strong> Paste screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) or pick clef and note positions manually.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Playback:</strong> Identifies the chord sequence and highlights the exact piano keys to play in sequence.</p>
-          </div>
-        </div>
-
-        <!-- 12. The Button -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="the button countdown seconds 5s 7s 10s 11s 12s needy non-needy disarmed odd even serial"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔘 The Button (Dynamic Timing)</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Solves countdown release timings (5s, 7s, 10s, 11s, 12s, etc.) across button color, label, needy count, non-needy count, disarmed modules, and serial number rules.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Dual-Option Highlighting:</strong> If you leave parameters like non-needy count or disarmed modules empty/unknown, the solver automatically evaluates both variations (e.g. <em>5s if Odd</em> vs <em>7s if Even</em>) and highlights both solutions side-by-side!</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Live Serial Stats:</strong> Automatically calculates vowels count, rightmost digit parity (even/odd), and digits vs letters balance in real time.</p>
-          </div>
-        </div>
-
-        <!-- 13. Who's on First -->
-        <div class="help-module-card" data-category="words" data-keywords="whos on first who display step 1 step 2 buttons ready first blank nothing"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">❓ Who's on First</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Classic two-step word puzzle. Display word references a button position; button word references a priority list.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Step 1:</strong> Display word tells you which button position to read (e.g. <code>BLANK</code> = Top-Left, <code>FIRST</code> = Bottom-Right).</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Step 2:</strong> Read that button's word and press the <em>first word</em> in its priority list that appears on any of the 6 buttons.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Auto-OCR:</strong> Paste module screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) for instant OCR reading and green button highlight!</p>
-          </div>
-        </div>
-
-        <!-- 14. Circuit Solver -->
-        <div class="help-module-card" data-category="wires" data-keywords="circuit solver resistance resistors ohms legend terminals screenshot"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔌 Circuit Solver</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Wires</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> A network of coloured resistors between two orange terminals — the answer is the total resistance (Ω) between them.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the Circuit screenshot: every resistor, wire and terminal is read from the picture and the circuit is solved exactly (series, parallel, shorted corners, bridges). The answer is copied for you.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Colour Legend:</strong> The colour → Ω table changes every game. Paste its picture (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) on the Circuit tab once per game — same drop zone as the circuit. Fix a misread value in the legend boxes; the reader learns that digit.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Glance at the boxed resistors under "What was read" — if a colour is wrong, fix it in the table and the answer updates.</p>
-          </div>
-        </div>
-
-        <!-- Limbo -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="limbo gif keys shuffle swap glow colour color follow"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🗝️ Limbo</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Six keys in a ring; one glows, then pairs swap. The last frame reveals every key's colour.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Drag in the <strong>whole GIF</strong> (or its Discord link). The glowing key is followed through every swap and its final colour is the answer.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> If no glow is found, tap the start key on the board to re-run from it. A copied GIF often pastes as a still frame — drag it instead.</p>
-          </div>
-        </div>
-
-        <!-- Pipes -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="pipes pipe colour color buttons rotate turn network loops clockwise anticlockwise"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🟩 Pipes</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Each colour button turns every pipe of that colour 90°. Solved when all pipes form one network with no loops and no open ends.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the <strong>helper's coloured</strong> picture (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>). You get how many times to press each colour, for both <strong>↻ clockwise</strong> and <strong>↺ anticlockwise</strong> bombs.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> The defuser's picture never updates — press the counts and don't re-check. Tap a tile to fix a misread colour.</p>
-          </div>
-        </div>
-
-        <!-- Astrology -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="astrology stars constellations sky map quadrant symbols star list buttons"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">✨ Astrology</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Count the stars; every constellation with that many stars is looked up on the sky map. Press the one button in the same quadrant as one of them.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Each Game:</strong> Paste the helper's wide <strong>sky map</strong> and the <strong>star list</strong> text (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd> anywhere on the tab). Both change every game — press <strong>New Game</strong> to forget them.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Each Bomb:</strong> Paste the defuser's screenshot. Stars are counted and the 4 symbols named; fix the count or a symbol by hand if one is marked unsure.</p>
-          </div>
-        </div>
-
-        <!-- Hangman -->
-        <div class="help-module-card" data-category="words" data-keywords="hangman word letters guess blanks stick figure word list manual"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🪢 Hangman</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Every letter guess draws a body part, right or wrong — so the solver picks the letter that narrows the manual's word list down fastest, not the most common one.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Guess the shown letter, then paste the defuser's screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) — new letters show where it is; nothing new = a miss. Once one word is left, guess the whole word.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Paste this bomb's manual text anywhere on the tab to load its word list. No screenshot? Tap the outcome button that matches what the blanks showed.</p>
-          </div>
-        </div>
-
-        <!-- Simon Says -->
-        <div class="help-module-card" data-category="signals" data-keywords="simon says flash colours colors gif serial vowel odd even disarmed"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔴 Simon Says</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Signals</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Each stage adds one flash. The manual is one fixed table; its row depends on the serial having a vowel and on an odd or even number of disarmed modules.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Type the bomb serial once, then paste each stage's GIF (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) — its last flash is the new colour. Press the ODD or EVEN sequence shown.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Drop several stage files at once — they're read in file-name order. Tap a colour on a stage to fix a misread.</p>
-          </div>
-        </div>
-
-        <!-- Rubik's Cube -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="rubik rubiks cube moves solve stickers faces turns"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🧊 Rubik's Cube</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> A scrambled cube showing three faces (top, front-left, front-right). Enter the moves that solve it.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the cube screenshot (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>) — the 27 stickers are read and the shortest move sequence (up to 10 moves) is found and copied.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> If a sticker was misread, click it in the sticker net to cycle its colour — it re-solves instantly.</p>
-          </div>
-        </div>
-
-        <!-- Blackjack -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="blackjack cards hit stand dealer ace soft hand 21"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🃏 Blackjack</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Your cards (the helper's picture) against the dealer's up card (the defuser's picture). Hit or stand?</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the helper's cards and the defuser's screen (<kbd style="background:#222; padding:2px 4px; border-radius:3px;">Ctrl+V</kbd>), or tap the ranks. It says <strong>HIT</strong> or <strong>STAND</strong> by blackjack basic strategy.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> A card marked “check” may be misread — pick the right rank and the reader learns that card's look. After a hit, paste the helper's cards again.</p>
-          </div>
-        </div>
-
-        <!-- Batteries -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="batteries battery volts timer order disarm table 9v round first then any"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🔋 Batteries</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> A table (new every game) says, for each true battery condition, which modules wait for a digit on the timer and which must come first.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste this game's table once and the bomb's batteries picture — both at once works. Every true row applies; the disarm order is shown and can be copied.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Sync the timer (▶ 8:00 at the start, or type what it shows) to see when a timer-gated module can be done. Tap a row's ? / ✓ / ✗ to set it by hand.</p>
-          </div>
-        </div>
-
-        <!-- Wire Placement -->
-        <div class="help-module-card" data-category="wires" data-keywords="wire placement wires cut c3 column table grid a1 d4"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">〰️ Wire Placement</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Wires</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> A 4×4 board of wires and a table (it can change every game). The wire on C3 picks the column.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste this game's table once and the module picture. Every wire whose colour and one of its ends match a row in the C3 column is <strong>cut</strong>.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> A misread wire or table cell can be fixed by hand under “Board” and in the table.</p>
-          </div>
-        </div>
-
-        <!-- Laundry -->
-        <div class="help-module-card" data-category="words" data-keywords="laundry wash dry iron special care bleach load manual serial counts symbols presses"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🧺 Laundry</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Words</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Each load's counts and the serial give an item, material and colour, and from them the Wash, Dry, Iron and Special care settings.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste this game's manual once (text, or pictures of both pages), then each load's bot message. It shows the four settings and how many presses each button needs.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> Load 1 always starts on 30°C, High heat, 150°C, Bleach. Press “Next load” between loads: the manual, serial and symbols stay.</p>
-          </div>
-        </div>
-
-        <!-- Battleship -->
-        <div class="help-module-card" data-category="puzzles" data-keywords="battleship ships fleet hit miss shot grid 6x6 fire"
-          style="background:#131328; border:1px solid #222244; border-radius:12px; padding:18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
-            <h3 style="color:#f5c542; margin:0; font-size:16px;">🚢 Battleship</h3>
-            <span style="font-size:11px; background:#1a1a36; border:1px solid #333366; padding:2px 8px; border-radius:4px; color:#aaa;">Puzzles</span>
-          </div>
-          <div style="font-size:13px; color:#ccc; line-height:1.6;">
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">Overview:</strong> Find the enemy fleet on the bomb's 6×6 grid, one shot every 20 seconds.</p>
-            <p style="margin:0 0 8px;"><strong style="color:#fff;">How to Solve:</strong> Paste the manual text (the “Enemy fleet” list), then mark each shot as hit or miss. It names the cell most likely to hold a ship.</p>
-            <p style="margin:0;"><strong style="color:#81c784;">Speed Tip:</strong> “Just as good” cells are listed too — pick one whose module isn't being worked on, as a shot knocks it offline for 20 s.</p>
-          </div>
-        </div>
-
+      <div id="helpNoResults" style="display:none; text-align:center; padding:32px; color:var(--text-muted);">
+        No modules match your search. Try searching by alias like "wof", "cw", "gif", or click "All (30)".
       </div>
-
-      <!-- No Results Message -->
-      <div id="helpNoResults" style="display:none; text-align:center; padding:32px; color:#888;">
-        <span style="font-size:32px; display:block; margin-bottom:8px;">🔍</span>
-        No modules match your search. Try searching for "wire", "who", "button", "morse", or click "All (25)".
-      </div>
-
     </div>
   </section>
 
   <section id="wiresSection" class="page-section">
-    <div
-      style="max-width:920px; margin:auto; background:#0e0e1e; padding:24px; border-radius:16px; border:1px solid #1a1a36; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-      <h2
-        style="color:#f5c542; text-align:center; margin-top:0; margin-bottom:16px; font-family:'Outfit', sans-serif; font-size:26px;">
-        Wire Sequences Solver</h2>
+    <div class="mod-shell">
+      <div class="ui-module-intro">
+        <div class="ui-eyebrow">— 5-PANEL OCCURRENCE TRACKER</div>
+        <h2 class="ui-title">Wire Sequences</h2>
+        <p class="ui-sub">Paste this game's manual table once, then enter wire shorthand (e.g. <code>1RA 2RB 3BC</code>) or paste stage screenshots.</p>
+      </div>
 
       <!-- This game's manual: the Red / Blue / Black table picture (it changes every game) -->
       <div id="wireManualCard" style="background:#131328; padding:14px 18px; border-radius:12px; border:1px solid #222244; margin-bottom:18px;">
@@ -2698,14 +2288,131 @@
   <section id="battleshipSection" class="page-section"></section>
 
   <section id="aboutSection" class="page-section">
-    <div
-      style="max-width:700px; margin:auto; color:#ddd; line-height:1.7; font-size:14px; padding:12px; background:#101025; border:1px solid #222; border-radius:12px;">
-      <h2 style="color:#f5c542;">About</h2>
-      <p>This is a single-page maze solver. The UI is controlled entirely by JavaScript, so new menu modules can be
-        added without reloading the page.</p>
-      <p>Keep the main logic in functions and add more sections if you want settings, debug panels, or other tools.</p>
+    <div class="mod-shell">
+      <div class="ui-module-intro">
+        <div class="ui-eyebrow">— SYSTEM ARCHITECTURE</div>
+        <h2 class="ui-title">About Bomb 2.0</h2>
+        <p class="ui-sub">A cohesive, multiplayer-ready KTaNE tactical companion featuring 30 game solvers, local vision OCR, dual navigation modes, and real-time room manual synchronization.</p>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
+        <div class="mk-card" style="margin:0;">
+          <div class="mk-card-title">Dual Workspace Modes</div>
+          <p style="font-size:13px; color:var(--text-dim); margin:0;">Switch freely between <strong>Single</strong> focused views and a multi-panel <strong>Continuous Workspace</strong> without losing entered inputs or board state.</p>
+        </div>
+        <div class="mk-card" style="margin:0;">
+          <div class="mk-card-title">Multiplayer Rooms</div>
+          <p style="font-size:13px; color:var(--text-dim); margin:0;">Create or join a 6-character room to synchronize bomb serial numbers, edgework, shared notes, and dynamic per-game manuals.</p>
+        </div>
+        <div class="mk-card" style="margin:0;">
+          <div class="mk-card-title">Client-Side Vision OCR</div>
+          <p style="font-size:13px; color:var(--text-dim); margin:0;">All screenshot &amp; GIF readers execute locally in your browser via <code>BombLogic</code> &amp; canvas analysis, with a CORS image proxy for Discord links.</p>
+        </div>
+      </div>
     </div>
   </section>
+
+        </div><!-- /workspaceStage -->
+      </main><!-- /app-content -->
+    </div><!-- /app-main -->
+  </div><!-- /app-frame -->
+
+  <!-- Command Palette Modal (Ctrl+K) -->
+  <div id="cmdBackdrop" class="ui-backdrop" role="dialog" aria-modal="true" aria-label="Quick Command Palette">
+    <div class="ui-modal">
+      <div class="cmd-input-row">
+        <span style="font-size:16px;">🔍</span>
+        <input id="cmdInput" class="cmd-input" type="text" placeholder="Search 30 modules, aliases (wof, cw, gif), or commands..." autocomplete="off">
+        <span class="tb-kbd">Esc</span>
+      </div>
+      <div id="cmdList" class="cmd-list"></div>
+      <div class="cmd-foot">
+        <span>↑↓ Navigate · Enter Open · Shift+Enter Append to Workspace</span>
+        <span>Ctrl+K</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notes & Edgework Reminders Drawer -->
+  <aside id="notesDrawer" class="notes-drawer" aria-label="Notes and Edgework Reminders">
+    <div class="ui-modal-head">
+      <div class="ui-modal-title">📝 Notes &amp; Reminders</div>
+      <button id="notesCloseBtn" type="button" class="ws-icon-btn">✕</button>
+    </div>
+    <div class="notes-tabs">
+      <button id="notesTabPersonal" type="button" class="on">Personal Notes</button>
+      <button id="notesTabShared" type="button">Room Shared</button>
+    </div>
+    <div class="notes-body">
+      <div class="mk-label">Bomb Edgework Checklist</div>
+      <div class="edgework-grid">
+        <div class="edgework-box">
+          <label for="ewBatteries">Batteries</label>
+          <input id="ewBatteries" type="text" placeholder="e.g. 2 AA, 1 D">
+        </div>
+        <div class="edgework-box">
+          <label for="ewParallel">Parallel Port</label>
+          <select id="ewParallel">
+            <option value="unknown">Unknown</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+        </div>
+        <div class="edgework-box" style="grid-column: 1 / -1;">
+          <label for="ewIndicators">Indicators (Lit / Unlit)</label>
+          <input id="ewIndicators" type="text" placeholder="e.g. FRK*, CAR, BOB*">
+        </div>
+      </div>
+
+      <div style="display:flex; gap:4px; flex-wrap:wrap;">
+        <button type="button" class="mk-btn small" data-note-sym="α">α</button>
+        <button type="button" class="mk-btn small" data-note-sym="β">β</button>
+        <button type="button" class="mk-btn small" data-note-sym="γ">γ</button>
+        <button type="button" class="mk-btn small" data-note-sym="δ">δ</button>
+        <button type="button" class="mk-btn small" data-note-sym="¬">¬</button>
+        <button type="button" class="mk-btn small" data-note-sym="∧">∧</button>
+        <button type="button" class="mk-btn small" data-note-sym="∨">∨</button>
+        <button type="button" class="mk-btn small" data-note-sym="⇒">⇒</button>
+        <button type="button" class="mk-btn small" data-note-sym="★">★</button>
+      </div>
+
+      <div id="notesPersonalPane" style="display:flex; flex-direction:column; flex:1; gap:6px;">
+        <div class="mk-label">Personal Scratchpad (Auto-saved locally)</div>
+        <textarea id="notesPersonalArea" class="notes-area" placeholder="Write bomb notes, module reminders, or sequences here..."></textarea>
+      </div>
+
+      <div id="notesSharedPane" style="display:none; flex-direction:column; flex:1; gap:6px;">
+        <div class="mk-label">Room Shared Notes (Synced with teammates)</div>
+        <textarea id="notesSharedArea" class="notes-area" placeholder="Join or create a Multiplayer Room to collaborate on shared notes..."></textarea>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Multiplayer Room Modal -->
+  <div id="roomBackdrop" class="ui-backdrop" role="dialog" aria-modal="true" aria-label="Multiplayer Room">
+    <div class="ui-modal">
+      <div class="ui-modal-head">
+        <div class="ui-modal-title">👥 Multiplayer Room &amp; Shared Manuals</div>
+        <button id="roomCloseModalBtn" type="button" class="ws-icon-btn">✕</button>
+      </div>
+      <div id="roomModalBody" class="ui-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Settings & Shortcuts Modal -->
+  <div id="settingsBackdrop" class="ui-backdrop" role="dialog" aria-modal="true" aria-label="Preferences and Shortcuts">
+    <div class="ui-modal">
+      <div class="ui-modal-head">
+        <div class="ui-modal-title">⚙ Preferences &amp; Shortcuts</div>
+        <button id="settingsCloseModalBtn" type="button" class="ws-icon-btn">✕</button>
+      </div>
+      <div id="settingsModalBody" class="ui-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Core Application Shell & Logic -->
+  <script src="./core/modules-registry.js?v=20261211_v1"></script>
+  <script src="./core/state-manager.js?v=20261211_v1"></script>
+  <script src="./core/room-client.js?v=20261211_v1"></script>
 
   <!-- bomb_boomed's image readers and solvers (generated: node scripts/build-conso-logic.mjs in bomb_boomed) -->
   <script src="./bomb-logic.js?v=20261124_v2"></script>
@@ -2933,7 +2640,7 @@
     // ── Paste support ─────────────────────────────────────────
     document.addEventListener('paste', function (e) {
       if (document.getElementById('multiMazeView')?.style.display === 'block') return;
-      if (document.getElementById('vennSection')?.classList.contains('active') || document.getElementById('logicSection')?.classList.contains('active') || document.getElementById('morseSection')?.classList.contains('active') || document.getElementById('switchesSection')?.classList.contains('active') || document.getElementById('searchSection')?.classList.contains('active') || document.getElementById('knobsSection')?.classList.contains('active') || document.getElementById('memorySection')?.classList.contains('active') || document.getElementById('passwordSection')?.classList.contains('active') || document.getElementById('pianoSection')?.classList.contains('active') || document.getElementById('buttonSection')?.classList.contains('active') || document.getElementById('whosSection')?.classList.contains('active') || document.getElementById('wiresSection')?.classList.contains('active') || document.getElementById('circuitSection')?.classList.contains('active') || document.getElementById('nqueenSection')?.classList.contains('active') || document.getElementById('complexWiresSection')?.classList.contains('active') || document.getElementById('chessSection')?.classList.contains('active') || document.getElementById('minesweeperSection')?.classList.contains('active') || document.getElementById('symbolsSection')?.classList.contains('active') || document.getElementById('limboSection')?.classList.contains('active') || document.getElementById('pipesSection')?.classList.contains('active') || document.getElementById('astrologySection')?.classList.contains('active') || document.getElementById('hangmanSection')?.classList.contains('active') || document.getElementById('simonsSection')?.classList.contains('active') || document.getElementById('rubiksSection')?.classList.contains('active') || document.getElementById('blackjackSection')?.classList.contains('active') || document.getElementById('batteriesSection')?.classList.contains('active') || document.getElementById('wireplaceSection')?.classList.contains('active') || document.getElementById('laundrySection')?.classList.contains('active') || document.getElementById('battleshipSection')?.classList.contains('active')) return;
+      if (!document.getElementById('solverSection')?.classList.contains('active')) return;
       
       let slot = pasteTargetSlot;
       if (slot !== 1 && slot !== 2) slot = 1;
@@ -2996,243 +2703,78 @@
     function setBoxSizeInfo(t) { document.getElementById('boxSizeInfo').textContent = t; }
     function setSize(w, h) { [cBase, cOver, cPath].forEach(c => { c.width = w; c.height = h; }); }
 
-    function showSection(id) {
-      window.scrollTo(0, 0);
-      document.querySelectorAll('.page-section').forEach(section => section.classList.toggle('active', section.id === id));
-      document.querySelectorAll('.nav-link').forEach(button => button.classList.toggle('active', button.dataset.target === id));
-      // phones: the tabs are one sideways-scrolling row — keep the open one in view
-      const activeTab = document.querySelector('.nav-link.active');
-      if (activeTab && activeTab.parentElement.scrollWidth > activeTab.parentElement.clientWidth) {
-        const nav = activeTab.parentElement;
-        nav.scrollLeft = activeTab.offsetLeft - (nav.clientWidth - activeTab.offsetWidth) / 2;
-      }
-
-      if (id === 'vennSection' && !window.vennLoaded) {
-        if (typeof window.initVennModule === 'function') {
-          window.initVennModule();
-        }
-        window.vennLoaded = true;
-      }
-      if (id === 'logicSection' && !window.logicLoaded) {
-        if (typeof window.initLogicModule === 'function') {
-          window.initLogicModule();
-        }
-        window.logicLoaded = true;
-      }
-      if (id === 'morseSection' && !window.morseLoaded) {
-        if (typeof window.initMorseModule === 'function') {
-          window.initMorseModule();
-        }
-        window.morseLoaded = true;
-      }
-      if (id === 'switchesSection' && !window.switchesLoaded) {
-        if (typeof window.initSwitchesModule === 'function') {
-          window.initSwitchesModule();
-        }
-        window.switchesLoaded = true;
-      }
-      if (id === 'searchSection' && !window.searchLoaded) {
-        if (typeof window.initSearchModule === 'function') {
-          window.initSearchModule();
-        }
-        window.searchLoaded = true;
-      }
-      if (id === 'knobsSection' && !window.knobsLoaded) {
-        if (typeof window.initKnobsModule === 'function') {
-          window.initKnobsModule();
-        }
-        window.knobsLoaded = true;
-      }
-      if (id === 'memorySection' && !window.memoryLoaded) {
-        if (typeof window.initMemoryModule === 'function') {
-          window.initMemoryModule();
-        }
-        window.memoryLoaded = true;
-      }
-      if (id === 'passwordSection' && !window.passwordLoaded) {
-        if (typeof window.initPasswordModule === 'function') {
-          window.initPasswordModule();
-        }
-        window.passwordLoaded = true;
-      }
-      if (id === 'pianoSection' && !window.pianoLoaded) {
-        if (typeof window.initPianoModule === 'function') {
-          window.initPianoModule();
-        }
-        window.pianoLoaded = true;
-      }
-      if (id === 'buttonSection') {
-        if (typeof window.initButtonModule === 'function') {
-          window.initButtonModule();
-        }
-      }
-      if (id === 'whosSection' && !window.whosLoaded) {
-        if (typeof window.initWhosModule === 'function') {
-          window.initWhosModule();
-        }
-        window.whosLoaded = true;
-      }
-      if (id === 'wiresSection' && !window.wiresLoaded) {
-        if (typeof window.initWiresModule === 'function') {
-          window.initWiresModule();
-        }
-        window.wiresLoaded = true;
-      }
-      if (id === 'circuitSection' && !window.circuitLoaded) {
-        if (typeof window.initCircuitModule === 'function') {
-          window.initCircuitModule();
-        }
-        window.circuitLoaded = true;
-      }
-      if (id === 'nqueenSection' && !window.nqueenLoaded) {
-        if (typeof window.initNQueenModule === 'function') {
-          window.initNQueenModule();
-        }
-        window.nqueenLoaded = true;
-      }
-      if (id === 'complexWiresSection' && !window.complexWiresLoaded) {
-        if (typeof window.initComplexWiresModule === 'function') {
-          window.initComplexWiresModule();
-        }
-        window.complexWiresLoaded = true;
-      }
-      if (id === 'chessSection' && !window.chessLoaded) {
-        if (typeof window.initChessModule === 'function') {
-          window.initChessModule();
-        }
-        window.chessLoaded = true;
-      }
-      if (id === 'minesweeperSection' && !window.minesweeperLoaded) {
-        if (typeof window.initMinesweeperModule === 'function') {
-          window.initMinesweeperModule();
-        }
-        window.minesweeperLoaded = true;
-      }
-      if (id === 'symbolsSection' && !window.symbolsLoaded) {
-        if (typeof window.initSymbolsModule === 'function') {
-          window.initSymbolsModule();
-        }
-        window.symbolsLoaded = true;
-      }
-      if (id === 'limboSection' && !window.limboLoaded) {
-        if (typeof window.initLimboModule === 'function') {
-          window.initLimboModule();
-        }
-        window.limboLoaded = true;
-      }
-      if (id === 'pipesSection' && !window.pipesLoaded) {
-        if (typeof window.initPipesModule === 'function') {
-          window.initPipesModule();
-        }
-        window.pipesLoaded = true;
-      }
-      if (id === 'astrologySection' && !window.astrologyLoaded) {
-        if (typeof window.initAstrologyModule === 'function') {
-          window.initAstrologyModule();
-        }
-        window.astrologyLoaded = true;
-      }
-      if (id === 'hangmanSection' && !window.hangmanLoaded) {
-        if (typeof window.initHangmanModule === 'function') {
-          window.initHangmanModule();
-        }
-        window.hangmanLoaded = true;
-      }
-      if (id === 'simonsSection' && !window.simonsLoaded) {
-        if (typeof window.initSimonsModule === 'function') {
-          window.initSimonsModule();
-        }
-        window.simonsLoaded = true;
-      }
-      if (id === 'rubiksSection' && !window.rubiksLoaded) {
-        if (typeof window.initRubiksModule === 'function') {
-          window.initRubiksModule();
-        }
-        window.rubiksLoaded = true;
-      }
-      if (id === 'blackjackSection' && !window.blackjackLoaded) {
-        if (typeof window.initBlackjackModule === 'function') {
-          window.initBlackjackModule();
-        }
-        window.blackjackLoaded = true;
-      }
-      if (id === 'batteriesSection' && !window.batteriesLoaded) {
-        if (typeof window.initBatteriesModule === 'function') {
-          window.initBatteriesModule();
-        }
-        window.batteriesLoaded = true;
-      }
-      if (id === 'wireplaceSection' && !window.wireplaceLoaded) {
-        if (typeof window.initWireplaceModule === 'function') {
-          window.initWireplaceModule();
-        }
-        window.wireplaceLoaded = true;
-      }
-      if (id === 'laundrySection' && !window.laundryLoaded) {
-        if (typeof window.initLaundryModule === 'function') {
-          window.initLaundryModule();
-        }
-        window.laundryLoaded = true;
-      }
-      if (id === 'battleshipSection' && !window.battleshipLoaded) {
-        if (typeof window.initBattleshipModule === 'function') {
-          window.initBattleshipModule();
-        }
-        window.battleshipLoaded = true;
-      }
-
-      if (window.BombDragDrop) {
-        setTimeout(() => window.BombDragDrop.initAllDropzones(), 50);
-      }
+    function resetSingleMaze() {
+      img1 = null;
+      img2 = null;
+      lastSolveData = null;
+      ['b1', 'b2'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('done');
+      });
+      ['file1', 'file2'].forEach((id) => {
+        const f = document.getElementById(id);
+        if (f) f.value = '';
+      });
+      const ansEl = document.getElementById('ans');
+      if (ansEl) { ansEl.textContent = ''; ansEl.style.display = 'none'; }
+      const areaEl = document.getElementById('canvasArea');
+      if (areaEl) areaEl.style.display = 'none';
+      setStatus('Upload both images to get the answer.');
     }
 
-    // ── Help Manual Filters ──────────────────────────────────────
+    // ── Help Manual Filters (Driven by BombRegistry — all 30 modules) ──────
     let currentHelpCategory = 'all';
+
+    function renderHelpCards() {
+      const grid = document.getElementById('helpCardsGrid');
+      if (!grid || !window.BombRegistry) return;
+      const mods = window.BombRegistry.MODULES.filter((m) => m.category !== 'guides');
+      grid.innerHTML = mods.map((m) => {
+        const keywords = [m.name, m.shortName, m.category, m.ocr || '', ...(m.aliases || []), m.desc].join(' ');
+        return `<div class="help-module-card mk-card" data-category="${m.category}" data-keywords="${keywords.replace(/"/g, '&quot;')}" style="margin:0; display:flex; flex-direction:column; justify-content:space-between; gap:10px;">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+              <h3 style="margin:0; font-size:15.5px; color:var(--accent-bright);">${m.icon} ${m.name}</h3>
+              <span class="cmd-row-tag">${m.ocr ? '📷 ' + m.ocr : m.category}</span>
+            </div>
+            <p style="margin:0; font-size:12.5px; color:var(--text-dim); line-height:1.5;">${m.desc}</p>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; padding-top:8px; border-top:1px solid var(--border);">
+            <span style="font-family:var(--font-mono); font-size:10.5px; color:var(--text-muted);">${(m.aliases || []).slice(0, 3).join(' · ')}</span>
+            <button type="button" class="mk-btn small gold" onclick="window.BombWorkspace.openModule('${m.sectionId}')">Open →</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
 
     function filterHelpCategory(category, btnEl) {
       currentHelpCategory = category;
-      const catBtns = document.querySelectorAll('.help-cat-btn');
-      catBtns.forEach(b => {
-        const isActive = (b === btnEl);
-        b.classList.toggle('active', isActive);
-        if (isActive) {
-          b.style.background = '#f5c542';
-          b.style.color = '#0e0e1e';
-          b.style.borderColor = '#f5c542';
-          b.style.fontWeight = '700';
-        } else {
-          b.style.background = '#1a1a36';
-          b.style.color = '#aaa';
-          b.style.borderColor = '#2d2d54';
-          b.style.fontWeight = 'normal';
-        }
-      });
+      document.querySelectorAll('.help-cat-btn').forEach((b) => b.classList.toggle('on', b === btnEl));
       const query = document.getElementById('helpFilterInput')?.value || '';
       filterHelpCards(query);
     }
 
     function filterHelpCards(query) {
+      renderHelpCards();
       const q = (query || '').toLowerCase().trim();
       const cards = document.querySelectorAll('.help-module-card');
       let visibleCount = 0;
 
-      cards.forEach(card => {
+      cards.forEach((card) => {
         const cat = card.getAttribute('data-category');
         const keywords = (card.getAttribute('data-keywords') || '') + ' ' + card.textContent;
         const catMatch = (currentHelpCategory === 'all' || cat === currentHelpCategory);
         const textMatch = (!q || keywords.toLowerCase().includes(q));
-
-        if (catMatch && textMatch) {
-          card.style.display = 'block';
-          visibleCount++;
-        } else {
-          card.style.display = 'none';
-        }
+        card.style.display = (catMatch && textMatch) ? 'flex' : 'none';
+        if (catMatch && textMatch) visibleCount++;
       });
 
       const noRes = document.getElementById('helpNoResults');
       if (noRes) noRes.style.display = (visibleCount === 0) ? 'block' : 'none';
     }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderHelpCards);
+    else renderHelpCards();
 
     function selectSlot(slot) {
       pasteTargetSlot = slot;
@@ -4095,8 +3637,9 @@
       redraw();
     }
   </script>
-  <!-- one serial per game, shared by The Button, Complex Wires, Simon Says and Laundry (after showSection) -->
-  <script src="./serial-bar.js?v=20261124_v2"></script>
+  <!-- App Shell & Serial Bar (after showSection & modules are defined) -->
+  <script src="./core/app-shell.js?v=20261211_v1"></script>
+  <script src="./serial-bar.js?v=20261211_v1"></script>
 </body>
 
 </html>

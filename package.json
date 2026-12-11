@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.js",
-    "dev": "npx serve . -p 3000",
+    "dev": "node scripts/dev-server.js",
+    "test": "node scripts/test-app.js",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "devDependencies": {

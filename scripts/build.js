@@ -430,8 +430,10 @@ const TRIAL_SNIPPET = `
     if (GATE.contains(target)) return false;
     // Allow clicking the HUD
     if (HUD.contains(target)) return false;
-    // Allow switching navigation tabs
+    // Allow switching navigation tabs, sidebar, mode & visual toggles
     if (target.closest('.topnav') || target.closest('.nav-link') || target.classList.contains('nav-link')) return false;
+    if (target.closest('#appSidebar') || target.closest('.qs-pill') || target.closest('.mode-switch')) return false;
+    if (target.closest('#tbSidebarBtn') || target.closest('#tbThemeBtn') || target.closest('#tbDensityBtn') || target.closest('#tbCmdBtn')) return false;
     // Allow theme toggle
     if (target.closest('#themeToggle') || target.id === 'themeToggle') return false;
     // Allow expanding and reading module guides
@@ -711,6 +713,29 @@ async function build() {
 
   // 2. Read solver.html
   let html = fs.readFileSync(path.join(ROOT, 'solver.html'), 'utf8');
+
+  // 2.5. Find all local <link rel="stylesheet" href="./..."> references
+  const cssTagRe = /<link\s+[^>]*rel="stylesheet"[^>]*href="\.\/([^"?#]+\.css)(?:\?[^"]*)?"[^>]*>/gi;
+  const cssMatches = [...html.matchAll(cssTagRe)];
+  if (cssMatches.length) {
+    console.log(`🎨  Found ${cssMatches.length} local stylesheet(s):`);
+    for (const m of cssMatches) {
+      const originalTag = m[0];
+      const relPath = m[1];
+      const srcFile = path.join(ROOT, relPath);
+      if (!fs.existsSync(srcFile)) {
+        console.warn(`  ⚠  Stylesheet not found, skipping: ${relPath}`);
+        continue;
+      }
+      const rawCss = fs.readFileSync(srcFile, 'utf8');
+      const h = hash(rawCss);
+      const baseName = path.basename(relPath, '.css');
+      const outName = `${baseName}.${h}.css`;
+      fs.writeFileSync(path.join(DIST, outName), rawCss, 'utf8');
+      console.log(`  ✓  ${relPath}  →  ${outName}  (${(rawCss.length / 1024).toFixed(1)} KB)`);
+      html = html.replace(originalTag, `<link rel="stylesheet" href="./${outName}">`);
+    }
+  }
 
   // 3. Find all local <script src="./..."> references
   const scriptTagRe = /<script\s+src="\.\/([^"?#]+\.js)(?:\?[^"]*)?"\s*><\/script>/gi;

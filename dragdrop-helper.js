@@ -47,7 +47,11 @@
         return res.blob();
       })
       .then((blob) => {
-        const file = new File([blob], 'dropped_image.png', {
+        if (blob.type && !blob.type.startsWith('image/') && !blob.type.startsWith('video/')) {
+          throw new Error('Not a supported game image or GIF/video.');
+        }
+        const ext = (blob.type || '').includes('gif') ? 'gif' : 'png';
+        const file = new File([blob], `dropped_media.${ext}`, {
           type: blob.type || 'image/png',
         });
         const img = new Image();
@@ -183,8 +187,13 @@
         fetchImageBlob(
           url,
           (file, img) => callback(file, img),
-          (err) => console.warn('Could not load dropped URL:', err)
+          (err) => {
+            console.warn('Could not load dropped URL:', err);
+            window.BombUI?.toast('Could not load dropped image link — try pasting the image directly (Ctrl+V).', 'err');
+          }
         );
+      } else if (dataTransfer.files && dataTransfer.files.length > 0) {
+        window.BombUI?.toast('Unsupported file type. Drop a PNG, JPG, GIF, or video screenshot of a supported game module.', 'err');
       }
     }
   }
@@ -208,17 +217,28 @@
     return active ? active.id : null;
   }
 
-  function routeDropToActiveModule(dataTransfer) {
-    handleDataTransfer(dataTransfer, deliverToActiveModule);
+  function routeDropToActiveModule(dataTransfer, targetEl) {
+    const targetSec = targetEl?.closest?.('.page-section')?.id || getActiveSection();
+    if (targetSec && window.BombWorkspace?.focusSection) {
+      window.BombWorkspace.focusSection(targetSec);
+    }
+    handleDataTransfer(dataTransfer, (file, img) => deliverToSection(targetSec, file, img));
   }
 
   // An image link pasted on the page background: fetch it and hand it to the open module
   function routeUrlToActiveModule(url) {
-    fetchImageBlob(url, deliverToActiveModule, (err) => console.warn('Could not load pasted URL:', err));
+    const secId = getActiveSection();
+    fetchImageBlob(
+      url,
+      (file, img) => deliverToSection(secId, file, img),
+      (err) => {
+        console.warn('Could not load pasted URL:', err);
+        window.BombUI?.toast('Could not load pasted image URL.', 'err');
+      }
+    );
   }
 
-  function deliverToActiveModule(file, img) {
-    const secId = getActiveSection();
+  function deliverToSection(secId, file, img) {
     if (!secId) return;
     {
       if (!file && !img) return;
@@ -394,7 +414,8 @@
       typeof elementOrId === 'string'
         ? document.getElementById(elementOrId)
         : elementOrId;
-    if (!el) return;
+    if (!el || el.dataset.ddAttached === '1') return;
+    el.dataset.ddAttached = '1';
 
     el.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -483,6 +504,35 @@
       feedFileToInput(document.getElementById('symModInput'), file);
     });
 
+    // Logic dropzone & stage cards
+    attachDropzone('logicDropzone', (file) => {
+      feedFileToInput(document.getElementById('logicFileInput'), file);
+    });
+    for (let s = 1; s <= 5; s++) {
+      attachDropzone('logicStageCard-' + s, (file, img) => {
+        if (typeof window.readLogicPictureForStage === 'function') {
+          window.readLogicPictureForStage(file, img, s);
+        } else {
+          feedFileToInput(document.getElementById('logicFileInput'), file);
+        }
+      });
+    }
+
+    // Circuit, Limbo, Pipes, Astrology, Hangman, Simons, Rubiks, Search, Password, Piano, Switches, Knobs
+    attachDropzone('cirDrop', (file) => feedFileToInput(document.getElementById('cktFileInput'), file));
+    attachDropzone('limboDropzone', (file) => feedFileToInput(document.getElementById('limboFileInput'), file));
+    attachDropzone('pipesDropzone', (file) => feedFileToInput(document.getElementById('pipesFileInput'), file));
+    attachDropzone('astrologyDropzone', (file) => feedFileToInput(document.getElementById('astrologyFileInput'), file));
+    attachDropzone('hangmanDropzone', (file) => feedFileToInput(document.getElementById('hangmanFileInput'), file));
+    attachDropzone('simonsDropzone', (file) => feedFileToInput(document.getElementById('simonsFileInput'), file));
+    attachDropzone('rbDrop', (file) => feedFileToInput(document.getElementById('rubiksFileInput'), file));
+    attachDropzone('srDropzone', (file) => feedFileToInput(document.getElementById('srFileInput'), file));
+    attachDropzone('passwordDropzone', (file) => feedFileToInput(document.getElementById('passwordFileInput'), file));
+    attachDropzone('pianoDropzone', (file) => feedFileToInput(document.getElementById('pianoFileInput'), file));
+    attachDropzone('switchesDropzone', (file) => feedFileToInput(document.getElementById('switchesFileInput'), file));
+    attachDropzone('knobsManualDrop', (file) => feedFileToInput(document.getElementById('knobsManualFile'), file));
+    attachDropzone('wireManualDrop', (file) => feedFileToInput(document.getElementById('wireManualFile'), file));
+
     // Single Maze boxes b1 and b2
     attachDropzone('b1', (file) => {
       feedFileToInput(document.getElementById('file1'), file);
@@ -507,8 +557,8 @@
     'drop',
     function (e) {
       e.preventDefault();
-      // If the drop reached document bubble phase, it landed on the page background
-      routeDropToActiveModule(e.dataTransfer);
+      // If the drop reached document bubble phase, route to the hovered panel (Mode B) or focused module
+      routeDropToActiveModule(e.dataTransfer, e.target);
     },
     false
   );

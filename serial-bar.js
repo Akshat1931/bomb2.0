@@ -122,6 +122,7 @@
     injectStyles();
     mount();
     hookShowSection();
+    window.__bombSyncSerialFields = function () { if (serial) pushToFields(); };
     // a serial typed in a module before this bar existed (or Button's restored one) seeds the bar
     if (!serial) {
       const found = FIELDS.map(id => clean(document.getElementById(id)?.value)).find(Boolean);

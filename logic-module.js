@@ -836,7 +836,11 @@ function readLogicPicture(img, fallbackStage) {
     const st = document.getElementById(`logicOcrStatus-${n}`);
     if (st) { st.textContent = msg; st.style.color = color; }
   };
-  if (!text) { say(fallbackStage, 'Could not read the grid — type it', '#ff9800'); return; }
+  if (!text) {
+    say(fallbackStage, 'Could not read the grid — crop closer to the symbols or type it manually', '#ff9800');
+    window.BombUI?.toast(`Stage ${fallbackStage}: could not read Logic grid from image`, 'err');
+    return;
+  }
   const stage = count > 0 ? Math.min(idx, 4) + 1 : fallbackStage;
   const inp = document.getElementById(`logicStageInput-${stage}`);
   if (!inp) return;
@@ -846,6 +850,11 @@ function readLogicPicture(img, fallbackStage) {
   const unsure = text.includes('?');
   say(stage, `Read${count > 0 ? ` (stage ${stage} of ${count}, from the dots)` : ''}: ${text}${unsure ? ' — ⚠ fix the ?' : ''}`, unsure ? '#ff9800' : '#3ddc84');
 }
+
+window.readLogicPictureForStage = function (file, img, stageNum) {
+  if (img) readLogicPicture(img, stageNum);
+  else if (file) logicFileToImage(file, im => readLogicPicture(im, stageNum));
+};
 
 function logicFileToImage(file, cb) {
   const i = new Image();
