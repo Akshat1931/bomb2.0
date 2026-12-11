@@ -899,6 +899,14 @@
         </div>
 
         <div class="tb-right">
+          <div id="tbTimerWrap" class="tb-timer-group" title="Bomb Countdown Timer &amp; 30s Needy Reminder">
+            <button id="tbBombTimerDisp" type="button" class="tb-timer-disp" title="Click to set bomb countdown (MM:SS)">06:00</button>
+            <button id="tbBombTimerToggle" type="button" class="tb-timer-mini" title="Start / Pause bomb timer">▶</button>
+            <button id="tbBombTimerReset" type="button" class="tb-timer-mini" title="Reset bomb timer">↺</button>
+            <button id="tbNeedyBtn" type="button" class="tb-needy-btn" title="Toggle / Reset 30s Needy Reminder">🔔 Needy: Off</button>
+            <button id="tbNeedyOffBtn" type="button" class="tb-timer-mini" style="display:none;" title="Turn off Needy reminder">✕</button>
+          </div>
+          <button id="tbScanBtn" type="button" class="tb-btn gold-soft" title="Scan full bomb image to auto-open modules in Workspace">📷 Scan Bomb</button>
           <div class="mode-switch" role="group" aria-label="Navigation Mode">
             <button id="tbModeSingle" type="button" class="on" title="Mode A: Dedicated view per module">Single</button>
             <button id="tbModeWorkspace" type="button" title="Mode B: Append modules to continuous workspace">Workspace</button>
@@ -2410,10 +2418,22 @@
     </div>
   </div>
 
+  <!-- Bomb Scanner Modal -->
+  <div id="scanBackdrop" class="ui-backdrop" role="dialog" aria-modal="true" aria-label="Auto-Detect Bomb Modules">
+    <div class="ui-modal" style="max-width:680px;">
+      <div class="ui-modal-head">
+        <div class="ui-modal-title">📷 Auto-Detect Bomb Modules</div>
+        <button id="scanCloseModalBtn" type="button" class="ws-icon-btn">✕</button>
+      </div>
+      <div id="scanModalBody" class="ui-modal-body"></div>
+    </div>
+  </div>
+
   <!-- Core Application Shell & Logic -->
   <script src="./core/modules-registry.js?v=20261211_v1"></script>
   <script src="./core/state-manager.js?v=20261211_v1"></script>
   <script src="./core/room-client.js?v=20261211_v1"></script>
+  <script src="./core/bomb-scanner.js?v=20261211_v1"></script>
 
   <!-- bomb_boomed's image readers and solvers (generated: node scripts/build-conso-logic.mjs in bomb_boomed) -->
   <script src="./bomb-logic.js?v=20261124_v2"></script>

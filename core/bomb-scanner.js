@@ -1,0 +1,733 @@
+/**
+ * Bomb Overview Auto-Detector, Top-Bar Countdown Timer & 30s Needy Reminder
+ * Reuses the shared BombLogic.search Tesseract v5 worker pipeline to scan
+ * a full bomb grid screenshot, detect red/green LEDs, red Battery borders,
+ * optional timer footer, and open all matching modules (including duplicates)
+ * into Continuous Workspace View.
+ */
+(function () {
+  'use strict';
+
+  // Canonical mapping from bomb card headers -> BombRegistry section & metadata
+  const TITLE_MAP = [
+    { keys: ['PIPES', 'PIPE'], sectionId: 'pipesSection', label: 'Pipes' },
+    { keys: ['SWITCHES', 'SWITCH'], sectionId: 'switchesSection', label: 'Switches' },
+    { keys: ['KNOBS', 'KNOB'], sectionId: 'knobsSection', label: 'Knobs', needy: true },
+    { keys: ['SEARCH', 'WORD SEARCH', 'WORDSEARCH'], sectionId: 'searchSection', label: 'Word Search' },
+    { keys: ['THE EYE', 'EYE'], sectionId: null, label: 'The Eye (Needy / Order)', needy: true, infoOnly: true },
+    { keys: ['PRESSURE', 'VALVE'], sectionId: null, label: 'Pressure (Needy)', needy: true, infoOnly: true },
+    { keys: ['BALANCE', 'CHEMISTRY'], sectionId: null, label: 'Balance (Chemistry)', infoOnly: true },
+    { keys: ['ECHO'], sectionId: null, label: 'Echo', infoOnly: true },
+    { keys: ['BLUESCREEN', 'BLUE SCREEN'], sectionId: null, label: 'Bluescreen', infoOnly: true },
+    { keys: ['QUEENS', 'QUEEN', 'N-QUEEN', 'NQUEEN', 'N QUEENS', 'STAR BATTLE'], sectionId: 'nqueenSection', label: 'N-Queen & Star Battle' },
+    { keys: ['LIMBO'], sectionId: 'limboSection', label: 'Limbo' },
+    { keys: ['MEMORY'], sectionId: 'memorySection', label: 'Memory' },
+    { keys: ['MINES', 'MINESWEEPER'], sectionId: 'minesweeperSection', label: 'Minesweeper' },
+    { keys: ['WIRE SEQUENCES', 'WIRE SEQUENCE', 'WIRE SEQ', 'WIRES SEQ'], sectionId: 'wiresSection', label: 'Wire Sequences' },
+    { keys: ['WIRE PLACEMENT', 'WIRE PLACEMENTS', 'WIRES PLACEMENT'], sectionId: 'wireplaceSection', label: 'Wire Placement' },
+    { keys: ['PASSWORD', 'PASSWORDS'], sectionId: 'passwordSection', label: 'Password' },
+    { keys: ['MORSE CODE', 'MORSE'], sectionId: 'morseSection', label: 'Morse Code' },
+    { keys: ['DIAGRAM', 'VENN DIAGRAM', 'VENN'], sectionId: 'vennSection', label: 'Venn Diagram' },
+    { keys: ['ASTROLOGY'], sectionId: 'astrologySection', label: 'Astrology' },
+    { keys: ['COMPLEX WIRES', 'COMPLICATED WIRES'], sectionId: 'complexWiresSection', label: 'Complex Wires' },
+    { keys: ['THE BUTTON', 'BUTTON'], sectionId: 'buttonSection', label: 'The Button' },
+    { keys: ["WHO'S ON FIRST", 'WHOS ON FIRST', 'WHO IS ON FIRST'], sectionId: 'whosSection', label: "Who's on First" },
+    { keys: ['SIMON SAYS', 'SIMONS'], sectionId: 'simonsSection', label: 'Simon Says' },
+    { keys: ['MAZE', 'MAZES', 'MULTI MAZE', 'MULTI-MAZE'], sectionId: 'solverSection', label: 'Maze Solver' },
+    { keys: ['CHESS'], sectionId: 'chessSection', label: 'Chess (8×8)' },
+    { keys: ['CIRCUIT', 'CIRCUITS'], sectionId: 'circuitSection', label: 'Circuit' },
+    { keys: ['SYMBOLS', 'SYMBOL', 'KEYPAD'], sectionId: 'symbolsSection', label: 'Symbols' },
+    { keys: ['HANGMAN'], sectionId: 'hangmanSection', label: 'Hangman' },
+    { keys: ['PIANO KEYS', 'PIANO'], sectionId: 'pianoSection', label: 'Piano Keys' },
+    { keys: ["RUBIK'S CUBE", 'RUBIKS CUBE', "RUBIK'S", 'RUBIKS', 'RUBIK'], sectionId: 'rubiksSection', label: "Rubik's Cube" },
+    { keys: ['BLACKJACK', 'BLACK JACK'], sectionId: 'blackjackSection', label: 'Blackjack' },
+    { keys: ['BATTERIES', 'BATTERY'], sectionId: 'batteriesSection', label: 'Batteries' },
+    { keys: ['LAUNDRY'], sectionId: 'laundrySection', label: 'Laundry' },
+    { keys: ['BATTLESHIP', 'BATTLE SHIP'], sectionId: 'battleshipSection', label: 'Battleship' },
+    { keys: ['LOGIC', 'BOOLEAN LOGIC'], sectionId: 'logicSection', label: 'Logic Solver' }
+  ];
+
+  function normalizeTitle(raw) {
+    return String(raw || '')
+      .toUpperCase()
+      .replace(/[’'`]/g, "'")
+      .replace(/[^A-Z0-9' ]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function levenshtein(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n;
+    if (!n) return m;
+    const dp = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) {
+      let prev = dp[0];
+      dp[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const tmp = dp[j];
+        dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+        prev = tmp;
+      }
+    }
+    return dp[n];
+  }
+
+  /** Match OCR card title text to a canonical Bomb module or info/needy descriptor. */
+  function matchBombTitleToModule(rawText) {
+    const norm = normalizeTitle(rawText);
+    if (!norm || norm.length < 3) return null;
+
+    // Normalize common OCR digit substitutions for letter-only matching
+    const letterNorm = norm
+      .replace(/0/g, 'O')
+      .replace(/1/g, 'I')
+      .replace(/5/g, 'S')
+      .replace(/8/g, 'B')
+      .replace(/'/g, '');
+
+    let best = null;
+    let bestScore = 0;
+
+    for (const entry of TITLE_MAP) {
+      for (const rawKey of entry.keys) {
+        const key = rawKey.replace(/'/g, '');
+        if (letterNorm === key) {
+          return { ...entry, matchedKey: rawKey, confidence: 1 };
+        }
+        if (letterNorm.includes(key) && key.length >= 4) {
+          const score = 0.92;
+          if (score > bestScore) { bestScore = score; best = { ...entry, matchedKey: rawKey, confidence: score }; }
+          continue;
+        }
+        const dist = levenshtein(letterNorm, key);
+        const maxLen = Math.max(letterNorm.length, key.length);
+        const sim = maxLen ? 1 - dist / maxLen : 0;
+        if (sim >= 0.66 && sim > bestScore) {
+          bestScore = sim;
+          best = { ...entry, matchedKey: rawKey, confidence: Number(sim.toFixed(2)) };
+        }
+      }
+    }
+    return best;
+  }
+
+  // ── Image Pixel Helpers for Bomb Grid Segmentation ─────────────
+  function isGoldTitlePixel(r, g, b) {
+    return r > 155 && g > 120 && b >= 45 && b < 178 && (r - b) > 25 && (g - b) > 12;
+  }
+
+  function isRedPixel(r, g, b) {
+    return r > 155 && g < 85 && b < 85 && (r - g) > 55;
+  }
+
+  function isGreenLedPixel(r, g, b) {
+    return g > 155 && r < 130 && b < 165 && (g - r) > 35;
+  }
+
+  function detectRedBatteryBorder(data, w, h) {
+    const bandX = Math.max(2, Math.round(w * 0.025));
+    const bandY = Math.max(2, Math.round(h * 0.025));
+    let total = 0, red = 0;
+
+    // Sample top & left/right upper perimeter strips (avoids footer elements)
+    const maxY = Math.round(h * 0.65);
+    for (let y = 0; y < maxY; y += 2) {
+      for (let x = 0; x < w; x += 4) {
+        const onEdge = y < bandY || x < bandX || x >= w - bandX;
+        if (!onEdge) continue;
+        const idx = (y * w + x) * 4;
+        total++;
+        if (isRedPixel(data[idx], data[idx + 1], data[idx + 2])) red++;
+      }
+    }
+    return total > 0 && (red / total) >= 0.2;
+  }
+
+  function clusterIntervals(flags, minGap, minSpan) {
+    const spans = [];
+    let start = -1, gap = 0;
+    for (let i = 0; i < flags.length; i++) {
+      if (flags[i]) {
+        if (start < 0) start = i;
+        gap = 0;
+      } else if (start >= 0) {
+        gap++;
+        if (gap > minGap) {
+          const end = i - gap;
+          if (end - start + 1 >= minSpan) spans.push([start, end]);
+          start = -1;
+          gap = 0;
+        }
+      }
+    }
+    if (start >= 0) {
+      const end = flags.length - 1 - gap;
+      if (end - start + 1 >= minSpan) spans.push([start, end]);
+    }
+    return spans;
+  }
+
+  function estimateGridGeometry(data, w, h) {
+    // 1. Project gold title pixels per row
+    const rowGold = new Uint16Array(h);
+    const colGold = new Uint16Array(w);
+    const colCardBright = new Uint32Array(w);
+
+    for (let y = 0; y < h; y++) {
+      let rg = 0;
+      for (let x = 0; x < w; x++) {
+        const idx = (y * w + x) * 4;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        if (isGoldTitlePixel(r, g, b)) {
+          rg++;
+          colGold[x]++;
+        }
+        if (y < h * 0.78 && r > 28 && r < 90 && g > 30 && g < 95 && b > 36 && b < 110) {
+          colCardBright[x]++;
+        }
+      }
+      rowGold[y] = rg;
+    }
+
+    // Find horizontal spans with significant gold title density
+    const rowFlags = new Array(h);
+    const minRowGold = Math.max(6, Math.round(w * 0.01));
+    for (let y = 0; y < h; y++) rowFlags[y] = rowGold[y] >= minRowGold;
+    let titleBands = clusterIntervals(rowFlags, Math.max(2, Math.round(h * 0.008)), Math.max(4, Math.round(h * 0.008)));
+
+    // Drop bottom footer false-positives (like coin icon / Mora badge sitting below uniform grid spacing)
+    if (titleBands.length >= 2) {
+      const centers = titleBands.map(([y0, y1]) => (y0 + y1) / 2);
+      const gaps = [];
+      for (let i = 1; i < centers.length; i++) gaps.push(centers[i] - centers[i - 1]);
+      const baseGap = gaps[0];
+      // Filter if last band sits way below or way closer than expected card spacing or sits in bottom 15% without matching cell size
+      const kept = [titleBands[0]];
+      for (let i = 1; i < titleBands.length; i++) {
+        const curGap = centers[i] - (kept[kept.length - 1][0] + kept[kept.length - 1][1]) / 2;
+        if (curGap <= baseGap * 1.45 && (titleBands[i][0] - titleBands[i][1]) > -h * 0.06) {
+          kept.push(titleBands[i]);
+        }
+      }
+      titleBands = kept;
+    }
+
+    // Determine horizontal grid bounds [gridX0, gridX1]
+    let gridX0 = Math.round(w * 0.02);
+    let gridX1 = Math.round(w * 0.98);
+    const threshCol = Math.round(h * 0.14);
+    for (let x = 0; x < Math.round(w * 0.25); x++) {
+      if (colCardBright[x] >= threshCol) { gridX0 = Math.max(0, x - 4); break; }
+    }
+    for (let x = w - 1; x >= Math.round(w * 0.75); x--) {
+      if (colCardBright[x] >= threshCol) { gridX1 = Math.min(w, x + 4); break; }
+    }
+    const gridW = Math.max(60, gridX1 - gridX0);
+
+    // Choose column count (2, 3, or 4) that best explains vertical gutters & centered gold text
+    let bestCols = 3;
+    let bestColScore = -Infinity;
+    for (const cCand of [2, 3, 4]) {
+      const cellW = gridW / cCand;
+      let centerGold = 0, edgeGold = 0;
+      for (let c = 0; c < cCand; c++) {
+        const cx0 = Math.round(gridX0 + c * cellW);
+        const cx1 = Math.round(cx0 + cellW);
+        for (let x = cx0; x < cx1; x++) {
+          const rel = (x - cx0) / cellW;
+          if (rel > 0.2 && rel < 0.8) centerGold += colGold[x] || 0;
+          if (rel < 0.06 || rel > 0.94) edgeGold += colGold[x] || 0;
+        }
+      }
+      // Prefer highest center-vs-edge ratio; slight bias toward 3 columns when tied (standard bomb face)
+      const score = centerGold - edgeGold * 3 + (cCand === 3 ? 80 : 0);
+      if (score > bestColScore) {
+        bestColScore = score;
+        bestCols = cCand;
+      }
+    }
+
+    const cellW = gridW / bestCols;
+    const rows = [];
+    if (titleBands.length >= 2) {
+      const pitch = (titleBands[1][0] - titleBands[0][0]);
+      for (let i = 0; i < titleBands.length; i++) {
+        rows.push({ y0: Math.max(0, titleBands[i][0] - Math.round(pitch * 0.08)), pitch, band: titleBands[i] });
+      }
+    } else if (titleBands.length === 1) {
+      rows.push({ y0: Math.max(0, titleBands[0][0] - Math.round(cellW * 0.08)), pitch: cellW, band: titleBands[0] });
+    } else {
+      // Fallback uniform 3x3
+      const pitch = Math.round(h / 3);
+      for (let r = 0; r < 3; r++) rows.push({ y0: r * pitch, pitch, band: [r * pitch + 8, r * pitch + Math.round(pitch * 0.16)] });
+    }
+
+    return { gridX0, gridX1, cols: bestCols, cellW, rows };
+  }
+
+  function renderCleanTitleCrop(srcCanvas, x0, y0, cw, ch) {
+    const padX = 12, padY = 8;
+    const scale = Math.max(2, Math.min(4, Math.round(72 / Math.max(12, ch))));
+    const outW = Math.max(32, Math.round(cw * scale) + padX * 2);
+    const outH = Math.max(24, Math.round(ch * scale) + padY * 2);
+
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, cw);
+    tmp.height = Math.max(1, ch);
+    const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+    tCtx.drawImage(srcCanvas, x0, y0, cw, ch, 0, 0, cw, ch);
+    const d = tCtx.getImageData(0, 0, cw, ch);
+    const px = d.data;
+
+    let goldCount = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      const isText = isGoldTitlePixel(r, g, b) || (lum > 118 && r >= b + 12);
+      if (isGoldTitlePixel(r, g, b)) goldCount++;
+      const v = isText ? 0 : 255;
+      px[i] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
+    }
+    tCtx.putImageData(d, 0, 0);
+
+    const out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
+    const oCtx = out.getContext('2d');
+    oCtx.fillStyle = '#ffffff';
+    oCtx.fillRect(0, 0, outW, outH);
+    oCtx.imageSmoothingEnabled = true;
+    oCtx.imageSmoothingQuality = 'high';
+    oCtx.drawImage(tmp, 0, 0, cw, ch, padX, padY, outW - padX * 2, outH - padY * 2);
+
+    return { canvas: out, goldCount };
+  }
+
+  function detectCellLedStatus(data, w, h, cx0, cy0, cw, ch) {
+    const lx0 = Math.max(0, Math.round(cx0 + cw * 0.8));
+    const lx1 = Math.min(w, Math.round(cx0 + cw * 0.99));
+    const ly0 = Math.max(0, Math.round(cy0));
+    const ly1 = Math.min(h, Math.round(cy0 + ch * 0.18));
+    let red = 0, green = 0;
+    for (let y = ly0; y < ly1; y++) {
+      for (let x = lx0; x < lx1; x++) {
+        const idx = (y * w + x) * 4;
+        if (isGreenLedPixel(data[idx], data[idx + 1], data[idx + 2])) green++;
+        else if (isRedPixel(data[idx], data[idx + 1], data[idx + 2])) red++;
+      }
+    }
+    if (green > red && green >= 8) return 'solved';
+    if (red >= 8) return 'unsolved';
+    return 'unknown';
+  }
+
+  async function detectFooterTimer(srcCanvas, data, w, h, startY, worker) {
+    if (startY >= h - 24) return null;
+    let minX = w, minY = h, maxX = -1, maxY = -1, redCount = 0;
+    for (let y = Math.round(startY); y < h; y++) {
+      for (let x = Math.round(w * 0.45); x < w; x++) {
+        const idx = (y * w + x) * 4;
+        if (isRedPixel(data[idx], data[idx + 1], data[idx + 2])) {
+          redCount++;
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (redCount < 20 || maxX <= minX || maxY <= minY) return null;
+
+    const cw = Math.min(w - minX, (maxX - minX) + 12);
+    const ch = Math.min(h - minY, (maxY - minY) + 10);
+    const x0 = Math.max(0, minX - 6);
+    const y0 = Math.max(0, minY - 5);
+
+    const crop = document.createElement('canvas');
+    crop.width = cw * 3;
+    crop.height = ch * 3;
+    const ctx = crop.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, crop.width, crop.height);
+    ctx.drawImage(srcCanvas, x0, y0, cw, ch, 0, 0, crop.width, crop.height);
+    const imgData = ctx.getImageData(0, 0, crop.width, crop.height);
+    const px = imgData.data;
+    for (let i = 0; i < px.length; i += 4) {
+      const v = isRedPixel(px[i], px[i + 1], px[i + 2]) ? 0 : 255;
+      px[i] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    try {
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789:', tessedit_pageseg_mode: '7' });
+      const res = await worker.recognize(crop);
+      const txt = (res?.data?.text || '').trim();
+      const m = /(\d{1,2})\s*[:.]?\s*(\d{2})/.exec(txt);
+      if (m) {
+        const mm = Number(m[1]), ss = Number(m[2]);
+        if (mm >= 0 && mm <= 99 && ss >= 0 && ss < 60) {
+          return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  /**
+   * Scan a bomb overview screenshot using BombLogic's shared Tesseract worker.
+   * Returns grid metadata, red border detection, optional footer timer, and detected cards.
+   */
+  async function scanBombImage(img, onProgress) {
+    if (!img) throw new Error('No bomb image provided');
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) throw new Error('Image has zero dimensions');
+
+    const MAXDIM = 1100;
+    const scale = Math.min(1, MAXDIM / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * scale));
+    const h = Math.max(1, Math.round(ih * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+
+    if (onProgress) onProgress('Detecting bomb grid & card boundaries…');
+    const hasRedBatteryBorder = detectRedBatteryBorder(data, w, h);
+    const geom = estimateGridGeometry(data, w, h);
+
+    const ensureOCR = window.BombLogic?.search?.ensureOCRWorker;
+    if (typeof ensureOCR !== 'function') {
+      throw new Error('Shared OCR engine is still loading — please try again in a moment.');
+    }
+
+    if (onProgress) onProgress('Loading shared Tesseract OCR engine…');
+    const worker = await ensureOCR((m) => {
+      if (m?.status === 'loading language traineddata' && onProgress) {
+        onProgress(`Loading OCR traineddata… ${Math.round((m.progress || 0) * 100)}%`);
+      }
+    });
+
+    await worker.setParameters({
+      tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ' 0123456789-",
+      tessedit_pageseg_mode: '7'
+    });
+
+    const cards = [];
+    const totalSlots = geom.rows.length * geom.cols;
+    let processed = 0;
+
+    for (let r = 0; r < geom.rows.length; r++) {
+      const rowInfo = geom.rows[r];
+      const cellH = Math.max(geom.cellW * 0.85, rowInfo.pitch || geom.cellW);
+      const bandTop = Math.max(0, Math.min(rowInfo.y0, rowInfo.band[0] - 4));
+      const bandH = Math.max(14, (rowInfo.band[1] - bandTop) + 6);
+
+      for (let c = 0; c < geom.cols; c++) {
+        processed++;
+        const cx0 = Math.round(geom.gridX0 + c * geom.cellW);
+        const cw = Math.round(geom.cellW);
+        const tx0 = Math.max(0, Math.round(cx0 + cw * 0.08));
+        const tw = Math.max(20, Math.round(cw * 0.76));
+
+        const { canvas: titleCanvas, goldCount } = renderCleanTitleCrop(canvas, tx0, bandTop, tw, bandH);
+        if (goldCount < 10) continue; // Empty card slot
+
+        if (onProgress) onProgress(`Reading module ${processed}/${totalSlots}…`);
+        let rawText = '';
+        try {
+          const ocrRes = await worker.recognize(titleCanvas);
+          rawText = (ocrRes?.data?.text || '').trim();
+        } catch {}
+
+        const led = detectCellLedStatus(data, w, h, cx0, rowInfo.y0, cw, cellH);
+        const match = matchBombTitleToModule(rawText);
+
+        cards.push({
+          row: r,
+          col: c,
+          rawText,
+          led,
+          match,
+          sectionId: match?.sectionId || null,
+          label: match?.label || rawText || `Slot (${r + 1},${c + 1})`,
+          needy: Boolean(match?.needy),
+          infoOnly: Boolean(match?.infoOnly),
+          confidence: match?.confidence || 0
+        });
+      }
+    }
+
+    const lastRow = geom.rows[geom.rows.length - 1];
+    const gridBottomY = lastRow ? (lastRow.y0 + (lastRow.pitch || geom.cellW)) : h;
+    const detectedTimer = await detectFooterTimer(canvas, data, w, h, gridBottomY, worker);
+
+    return {
+      rows: geom.rows.length,
+      cols: geom.cols,
+      hasRedBatteryBorder,
+      detectedTimer,
+      cards
+    };
+  }
+
+  /**
+   * Apply scanned selection into Continuous Workspace View and Top Bar Timer/Needy.
+   */
+  function applyScanSelectionToWorkspace(selectedSectionIds, opts = {}) {
+    const ws = window.BombWorkspace;
+    if (!ws) return;
+
+    if (opts.clearFirst) {
+      const prefs = window.BombState?.getPrefs();
+      if (prefs) {
+        document.querySelectorAll('.ws-instance-section').forEach((el) => el.remove());
+        window.BombState.updatePrefs({ workspacePanels: [], collapsedPanels: {}, extraInstances: [] });
+      }
+    }
+
+    ws.setMode('workspace');
+    const seenCounts = new Map();
+    const openedIds = [];
+
+    (selectedSectionIds || []).forEach((secId) => {
+      if (!secId) return;
+      const count = (seenCounts.get(secId) || 0) + 1;
+      seenCounts.set(secId, count);
+      if (count === 1) {
+        ws.openModule(secId, { silent: true, skipScroll: true });
+        openedIds.push(secId);
+      } else {
+        const instId = ws.spawnModuleInstance(secId);
+        if (instId) openedIds.push(instId);
+      }
+    });
+
+    if (openedIds.length) {
+      ws.focusSection(openedIds[0]);
+      setTimeout(() => {
+        document.getElementById(openedIds[0])?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+
+    if (opts.timerStr) {
+      setBombTimer(opts.timerStr, Boolean(opts.autoStartTimer));
+    }
+    if (opts.enableNeedy) {
+      setNeedyReminder(true, true);
+    }
+
+    window.BombUI?.toast(`Opened ${openedIds.length} module panel${openedIds.length === 1 ? '' : 's'} in Workspace`, 'ok', 2800);
+  }
+
+  // ── Top Bar Bomb Timer & 30-Second Needy Reminder ─────────────
+  const timerState = {
+    defaultSec: 360, // 06:00 default
+    remainingSec: 360,
+    running: false,
+    intervalId: null,
+    needyEnabled: false,
+    needySec: 30,
+    needyAlerted: false
+  };
+
+  function playBeep(freq = 880, durMs = 140, count = 2) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      for (let i = 0; i < count; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const t0 = ctx.currentTime + i * ((durMs + 70) / 1000);
+        gain.gain.setValueAtTime(0.08, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + durMs / 1000);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + durMs / 1000);
+      }
+      setTimeout(() => { try { ctx.close(); } catch {} }, 1000);
+    } catch {}
+  }
+
+  function parseTimerString(str) {
+    const m = /^(\d{1,2})\s*:\s*(\d{2})$/.exec(String(str || '').trim());
+    if (m) return Number(m[1]) * 60 + Number(m[2]);
+    const mins = Number(String(str || '').trim());
+    if (Number.isFinite(mins) && mins > 0 && mins <= 120) return Math.round(mins * 60);
+    return null;
+  }
+
+  function fmtSec(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const mm = Math.floor(s / 60);
+    const ss = s % 60;
+    return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  }
+
+  function renderTimerUI() {
+    const disp = document.getElementById('tbBombTimerDisp');
+    const toggle = document.getElementById('tbBombTimerToggle');
+    const needyBtn = document.getElementById('tbNeedyBtn');
+    const needyOff = document.getElementById('tbNeedyOffBtn');
+
+    if (disp) {
+      disp.textContent = fmtSec(timerState.remainingSec);
+      disp.classList.toggle('warn', timerState.remainingSec <= 60 && timerState.remainingSec > 20);
+      disp.classList.toggle('crit', timerState.remainingSec <= 20);
+    }
+    if (toggle) {
+      toggle.textContent = timerState.running ? '⏸' : '▶';
+      toggle.title = timerState.running ? 'Pause bomb timer' : 'Start bomb timer';
+      toggle.classList.toggle('running', timerState.running);
+    }
+    if (needyBtn) {
+      if (!timerState.needyEnabled) {
+        needyBtn.textContent = '🔔 Needy: Off';
+        needyBtn.classList.remove('active', 'alert');
+      } else if (timerState.needyAlerted) {
+        needyBtn.textContent = `🔔 CHECK NEEDY (${timerState.needySec}s)`;
+        needyBtn.classList.add('active', 'alert');
+      } else {
+        needyBtn.textContent = `🔔 Needy ${timerState.needySec}s`;
+        needyBtn.classList.add('active');
+        needyBtn.classList.remove('alert');
+      }
+    }
+    if (needyOff) {
+      needyOff.style.display = timerState.needyEnabled ? 'inline-flex' : 'none';
+    }
+  }
+
+  function ensureTicker() {
+    if (timerState.intervalId) return;
+    timerState.intervalId = setInterval(() => {
+      if (!timerState.running && !timerState.needyEnabled) return;
+
+      if (timerState.running && timerState.remainingSec > 0) {
+        timerState.remainingSec--;
+        if (timerState.remainingSec === 0) {
+          timerState.running = false;
+          playBeep(440, 260, 2);
+          window.BombUI?.toast('⏰ Bomb timer reached 00:00!', 'err', 4000);
+        }
+      }
+
+      if (timerState.needyEnabled) {
+        timerState.needySec--;
+        if (timerState.needySec <= 0) {
+          timerState.needySec = 30;
+          timerState.needyAlerted = true;
+          playBeep(960, 130, 2);
+          window.BombUI?.toast('🔔 Needy Check (30s)! Check Knobs / Pressure / The Eye.', 'info', 4000);
+        }
+      }
+
+      renderTimerUI();
+    }, 1000);
+  }
+
+  function setBombTimer(mmss, startNow = false) {
+    const secs = parseTimerString(mmss);
+    if (secs === null) return false;
+    timerState.defaultSec = secs;
+    timerState.remainingSec = secs;
+    timerState.running = Boolean(startNow);
+    ensureTicker();
+    renderTimerUI();
+    return true;
+  }
+
+  function setNeedyReminder(enabled, resetCycle = true) {
+    timerState.needyEnabled = Boolean(enabled);
+    if (resetCycle) {
+      timerState.needySec = 30;
+      timerState.needyAlerted = false;
+    }
+    if (timerState.needyEnabled) ensureTicker();
+    renderTimerUI();
+  }
+
+  function initTopbarTimers() {
+    const disp = document.getElementById('tbBombTimerDisp');
+    const toggle = document.getElementById('tbBombTimerToggle');
+    const reset = document.getElementById('tbBombTimerReset');
+    const needyBtn = document.getElementById('tbNeedyBtn');
+    const needyOff = document.getElementById('tbNeedyOffBtn');
+
+    if (disp) {
+      disp.addEventListener('click', () => {
+        const val = window.prompt('Set Bomb Timer (MM:SS, e.g. 06:00 or 08:00):', fmtSec(timerState.remainingSec));
+        if (val && !setBombTimer(val, timerState.running)) {
+          window.BombUI?.toast('Enter timer as MM:SS (e.g. 06:00)', 'err');
+        }
+      });
+    }
+    if (toggle) {
+      toggle.addEventListener('click', () => {
+        if (timerState.remainingSec <= 0) timerState.remainingSec = timerState.defaultSec;
+        timerState.running = !timerState.running;
+        if (timerState.running) ensureTicker();
+        renderTimerUI();
+      });
+    }
+    if (reset) {
+      reset.addEventListener('click', () => {
+        timerState.running = false;
+        timerState.remainingSec = timerState.defaultSec;
+        if (timerState.needyEnabled) {
+          timerState.needySec = 30;
+          timerState.needyAlerted = false;
+        }
+        renderTimerUI();
+      });
+    }
+    if (needyBtn) {
+      needyBtn.addEventListener('click', () => {
+        if (!timerState.needyEnabled) {
+          setNeedyReminder(true, true);
+          window.BombUI?.toast('30s Needy reminder armed', 'ok', 1800);
+        } else {
+          // Clicking while active resets the 30s countdown & clears alert ("Checked!")
+          timerState.needySec = 30;
+          timerState.needyAlerted = false;
+          renderTimerUI();
+          window.BombUI?.toast('Needy timer reset to 30s', 'info', 1400);
+        }
+      });
+    }
+    if (needyOff) {
+      needyOff.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setNeedyReminder(false, true);
+      });
+    }
+    renderTimerUI();
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTopbarTimers);
+    else initTopbarTimers();
+  }
+
+  window.BombScanner = {
+    TITLE_MAP,
+    normalizeTitle,
+    matchBombTitleToModule,
+    detectRedBatteryBorder,
+    scanBombImage,
+    applyScanSelectionToWorkspace,
+    setBombTimer,
+    setNeedyReminder,
+    parseTimerString,
+    fmtSec,
+    getTimerState: () => ({ ...timerState })
+  };
+})();

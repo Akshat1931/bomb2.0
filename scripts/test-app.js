@@ -175,7 +175,9 @@ async function testClientCoreAndAutoJoin() {
     'roomCreateBtn', 'roomJoinBtn', 'roomDisplayNameInput', 'roomJoinCodeInput',
     'roomCopyInviteBtn', 'roomPushNowBtn', 'roomRenameBtn', 'roomRenameInput',
     'roomAutoSyncChk', 'roomLeaveBtn', 'sbCats', 'sbList', 'workspaceStage', 'wsDockPills',
-    'memorySection'].forEach(makeEl);
+    'memorySection', 'pipesSection', 'switchesSection', 'searchSection', 'knobsSection',
+    'tbBombTimerDisp', 'tbBombTimerToggle', 'tbBombTimerReset', 'tbNeedyBtn', 'tbNeedyOffBtn',
+    'scanBackdrop', 'scanModalBody', 'tbScanBtn'].forEach(makeEl);
 
   const domReadyListeners = [];
   const winListeners = {};
@@ -228,6 +230,7 @@ async function testClientCoreAndAutoJoin() {
 
   require(path.join(ROOT, 'core/state-manager.js'));
   require(path.join(ROOT, 'core/room-client.js'));
+  require(path.join(ROOT, 'core/bomb-scanner.js'));
   require(path.join(ROOT, 'core/app-shell.js'));
 
   // Trigger DOMContentLoaded to test ?room=CODE auto-join + prefill fallback
@@ -295,6 +298,46 @@ async function testUiAndDragDropContracts() {
   global.window.BombWorkspace.removeModuleInstance('memorySection__2');
   const sbHtmlAfter = global.document.getElementById('sbList').innerHTML;
   assert.ok(!sbHtmlAfter.includes('Memory 2') && sbHtmlAfter.includes('Memory 3'), 'Removing Memory 2 should leave Memory 1 and Memory 3 cleanly');
+
+  // Verify BombScanner title matching, red border detection, timer, needy reminder & duplicate opening
+  const BS = global.window.BombScanner;
+  assert.strictEqual(BS.matchBombTitleToModule('PIPES').sectionId, 'pipesSection');
+  assert.strictEqual(BS.matchBombTitleToModule('SEARCH').sectionId, 'searchSection');
+  assert.strictEqual(BS.matchBombTitleToModule('DIAGRAM').sectionId, 'vennSection');
+  assert.strictEqual(BS.matchBombTitleToModule('WIRE PLACEMENT').sectionId, 'wireplaceSection');
+  assert.strictEqual(BS.matchBombTitleToModule('W1RE SEQUENCES').sectionId, 'wiresSection');
+  assert.strictEqual(BS.matchBombTitleToModule('QVEENS').sectionId, 'nqueenSection');
+  assert.strictEqual(BS.matchBombTitleToModule('THE EYE').needy, true);
+  assert.strictEqual(BS.matchBombTitleToModule('PRESSURE').needy, true);
+  assert.strictEqual(BS.matchBombTitleToModule('BALANCE').infoOnly, true);
+
+  // Red battery border pixel check
+  const redBuf = new Uint8ClampedArray(40 * 40 * 4);
+  for (let y = 0; y < 40; y++) {
+    for (let x = 0; x < 40; x++) {
+      const idx = (y * 40 + x) * 4;
+      const border = y < 2 || x < 2 || x >= 38;
+      redBuf[idx] = border ? 210 : 30;
+      redBuf[idx + 1] = border ? 25 : 35;
+      redBuf[idx + 2] = border ? 25 : 42;
+      redBuf[idx + 3] = 255;
+    }
+  }
+  assert.strictEqual(BS.detectRedBatteryBorder(redBuf, 40, 40), true);
+  assert.strictEqual(BS.parseTimerString('06:00'), 360);
+
+  BS.applyScanSelectionToWorkspace(
+    ['pipesSection', 'switchesSection', 'knobsSection', 'searchSection', 'searchSection', 'knobsSection', 'switchesSection', 'pipesSection'],
+    { clearFirst: true, timerStr: '06:00', autoStartTimer: false, enableNeedy: true }
+  );
+  const scanPrefs = global.window.BombState.getPrefs();
+  assert.ok(scanPrefs.workspacePanels.includes('pipesSection') && scanPrefs.workspacePanels.includes('pipesSection__2'), 'Bomb scan should open duplicate Pipes 1 & 2');
+  assert.ok(scanPrefs.workspacePanels.includes('searchSection') && scanPrefs.workspacePanels.includes('searchSection__2'), 'Bomb scan should open duplicate Search 1 & 2');
+  const tSt = BS.getTimerState();
+  assert.strictEqual(tSt.remainingSec, 360);
+  assert.strictEqual(tSt.needyEnabled, true);
+  assert.strictEqual(global.document.getElementById('tbBombTimerDisp').textContent, '06:00');
+  assert.ok(global.document.getElementById('tbNeedyBtn').textContent.includes('Needy 30s'));
 
   // Test Single Maze classifier logic in a lightweight mock DOM/Canvas
   const makePixelImg = (mode) => {

@@ -651,6 +651,7 @@
 
   // ── Command Palette (Ctrl+K) ───────────────────────────────────
   const QUICK_ACTIONS = [
+    { type: 'action', id: 'act-scan', icon: '📷', title: 'Scan Bomb Overview Screenshot', sub: 'Auto-Detect', run: () => openBombScanModal() },
     { type: 'action', id: 'act-theme', icon: '◐', title: 'Toggle Light / Dark Theme', sub: 'Appearance', run: () => toggleTheme() },
     { type: 'action', id: 'act-density', icon: '▤', title: 'Toggle Compact / Comfortable Density', sub: 'Appearance', run: () => toggleDensity() },
     { type: 'action', id: 'act-mode', icon: '⊞', title: 'Switch Single / Continuous Workspace Mode', sub: 'Navigation', run: () => setMode(S.getPrefs().mode === 'workspace' ? 'single' : 'workspace') },
@@ -1082,6 +1083,187 @@
     });
   }
 
+  // ── Bomb Overview Auto-Detect Scanner Modal ──────────────────
+  let lastBombScan = null;
+
+  function openBombScanModal() {
+    const bd = $('scanBackdrop');
+    if (!bd) return;
+    bd.classList.add('open');
+    renderBombScanModal();
+  }
+
+  function closeBombScanModal() {
+    $('scanBackdrop')?.classList.remove('open');
+  }
+
+  function renderBombScanModal() {
+    const body = $('scanModalBody');
+    if (!body) return;
+
+    const moduleOptions = [
+      `<option value="">— Ignore / No solver panel —</option>`,
+      ...MODULES.filter((m) => m.category !== 'guides').map((m) => `<option value="${esc(m.sectionId)}">${esc(m.icon)} ${esc(m.name)}</option>`)
+    ].join('');
+
+    const scan = lastBombScan;
+    body.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <div id="scanDropzone" class="scan-dropzone">
+          <input id="scanFileInput" type="file" accept="image/*" hidden>
+          <div style="font-size:26px;">📷💣</div>
+          <div style="font-weight:700; color:var(--text-strong); margin-top:4px;">Drop, Click, or Paste (Ctrl+V) a Full Bomb Screenshot</div>
+          <div style="font-size:12px; color:var(--text-dim); margin-top:3px;">Reads every module title, Red/Green LEDs, duplicate counts, Red Battery border, and optional bomb timer.</div>
+        </div>
+        <div id="scanStatusMsg" style="font-size:12.5px; color:var(--accent-bright); min-height:18px; text-align:center;">${scan ? `✓ Detected ${scan.rows}×${scan.cols} bomb grid (${scan.cards.length} modules)` : ''}</div>
+        ${scan ? `
+          <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--bg-surface); border:1px solid var(--border); border-radius:8px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <span class="cmd-row-tag">${scan.rows}×${scan.cols} Grid</span>
+              ${scan.hasRedBatteryBorder ? '<span class="cmd-row-tag" style="color:var(--red); border-color:var(--red-border);">🔋 Red Battery Border</span>' : ''}
+              ${scan.cards.some((c) => c.needy) ? '<span class="cmd-row-tag" style="color:var(--accent-bright); border-color:var(--accent-border);">🔔 Needy Present</span>' : ''}
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" id="scanSelectUnsolvedBtn" class="mk-btn small">Unsolved Only</button>
+              <button type="button" id="scanSelectAllBtn" class="mk-btn small">Select All</button>
+            </div>
+          </div>
+
+          <div class="scan-results-list" id="scanResultsList">
+            ${scan.cards.map((card, idx) => {
+              const checked = card.led !== 'solved' && Boolean(card.sectionId);
+              return `
+                <div class="scan-row">
+                  <label style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:1 1 200px; min-width:0;">
+                    <input type="checkbox" class="scan-card-chk" data-scan-idx="${idx}" ${checked ? 'checked' : ''}>
+                    <span class="scan-led ${esc(card.led)}" title="${card.led === 'solved' ? 'Solved (Green LED)' : 'Unsolved (Red LED)'}"></span>
+                    <span style="font-weight:700; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(card.label)}</span>
+                    <span style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono);">(${esc(card.rawText || '?')})</span>
+                  </label>
+                  <select class="scan-card-sel" data-scan-idx="${idx}" style="max-width:210px; padding:4px 8px; background:var(--bg-input); border:1px solid var(--border-strong); color:var(--text-strong); border-radius:6px; font-size:12px;">
+                    ${moduleOptions}
+                  </select>
+                </div>`;
+            }).join('')}
+            ${scan.hasRedBatteryBorder ? `
+              <div class="scan-row" style="border-color:var(--red-border);">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                  <input type="checkbox" id="scanIncludeBatteriesChk" checked>
+                  <span class="scan-led unsolved"></span>
+                  <span style="font-weight:700; color:var(--text-strong);">🔋 Red Bomb Border → Open Batteries Module</span>
+                </label>
+              </div>` : ''}
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px; background:var(--bg-surface); border:1px solid var(--border); border-radius:8px; font-size:12.5px;">
+            <label style="display:inline-flex; align-items:center; gap:6px;">
+              <span>Timer:</span>
+              <input id="scanTimerInput" type="text" maxlength="6" value="${esc(scan.detectedTimer || '06:00')}" style="width:74px; text-align:center; font-family:var(--font-mono); font-weight:700; padding:4px 6px; background:var(--bg-input); border:1px solid var(--border-strong); color:var(--text-strong); border-radius:6px;">
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="scanAutoStartTimerChk" type="checkbox" ${scan.detectedTimer ? 'checked' : ''}> Start timer
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+              <input id="scanNeedyChk" type="checkbox" ${scan.cards.some((c) => c.needy) ? 'checked' : ''}> Arm 30s Needy reminder
+            </label>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-top:6px;">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+              <input id="scanClearWsChk" type="checkbox" checked> Clear current workspace panels first
+            </label>
+            <button type="button" id="scanOpenSelectedBtn" class="mk-btn gold">🚀 Open Selected in Workspace</button>
+          </div>
+        ` : ''}
+      </div>`;
+
+    const dz = $('scanDropzone');
+    const fi = $('scanFileInput');
+    const st = $('scanStatusMsg');
+
+    const handleBombFile = (file) => {
+      if (!file) return;
+      const bUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          if (st) st.textContent = 'Scanning bomb grid…';
+          lastBombScan = await window.BombScanner.scanBombImage(img, (msg) => {
+            if (st) st.textContent = msg;
+          });
+          renderBombScanModal();
+        } catch (err) {
+          if (st) st.innerHTML = `<span style="color:var(--red);">⚠ ${esc(err.message || 'Could not scan bomb image')}</span>`;
+        } finally {
+          setTimeout(() => { try { URL.revokeObjectURL(bUrl); } catch {} }, 2000);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(bUrl);
+        if (st) st.innerHTML = '<span style="color:var(--red);">⚠ Could not load that image file.</span>';
+      };
+      img.src = bUrl;
+    };
+
+    if (dz && fi) {
+      dz.onclick = () => fi.click();
+      fi.onchange = () => { if (fi.files?.[0]) handleBombFile(fi.files[0]); fi.value = ''; };
+      dz.ondragover = (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); };
+      dz.ondragleave = (e) => { e.preventDefault(); dz.classList.remove('dragover'); };
+      dz.ondrop = (e) => {
+        e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover');
+        if (e.dataTransfer?.files?.[0]) handleBombFile(e.dataTransfer.files[0]);
+        else if (window.BombDragDrop) {
+          window.BombDragDrop.handleDataTransfer(e.dataTransfer, (file) => { if (file) handleBombFile(file); });
+        }
+      };
+    }
+
+    if (scan) {
+      body.querySelectorAll('.scan-card-sel').forEach((sel) => {
+        const idx = Number(sel.dataset.scanIdx);
+        sel.value = scan.cards[idx]?.sectionId || '';
+        sel.onchange = () => {
+          const chk = body.querySelector(`.scan-card-chk[data-scan-idx="${idx}"]`);
+          if (chk) chk.checked = Boolean(sel.value);
+        };
+      });
+      $('scanSelectUnsolvedBtn')?.addEventListener('click', () => {
+        body.querySelectorAll('.scan-card-chk').forEach((chk) => {
+          const idx = Number(chk.dataset.scanIdx);
+          const sel = body.querySelector(`.scan-card-sel[data-scan-idx="${idx}"]`);
+          chk.checked = scan.cards[idx]?.led !== 'solved' && Boolean(sel?.value);
+        });
+      });
+      $('scanSelectAllBtn')?.addEventListener('click', () => {
+        body.querySelectorAll('.scan-card-chk').forEach((chk) => {
+          const idx = Number(chk.dataset.scanIdx);
+          const sel = body.querySelector(`.scan-card-sel[data-scan-idx="${idx}"]`);
+          chk.checked = Boolean(sel?.value);
+        });
+      });
+      $('scanOpenSelectedBtn')?.addEventListener('click', () => {
+        const chosen = [];
+        body.querySelectorAll('.scan-card-chk').forEach((chk) => {
+          if (!chk.checked) return;
+          const idx = Number(chk.dataset.scanIdx);
+          const sel = body.querySelector(`.scan-card-sel[data-scan-idx="${idx}"]`);
+          if (sel?.value) chosen.push(sel.value);
+        });
+        if ($('scanIncludeBatteriesChk')?.checked && !chosen.includes('batteriesSection')) {
+          chosen.push('batteriesSection');
+        }
+        window.BombScanner.applyScanSelectionToWorkspace(chosen, {
+          clearFirst: Boolean($('scanClearWsChk')?.checked),
+          timerStr: $('scanTimerInput')?.value || '',
+          autoStartTimer: Boolean($('scanAutoStartTimerChk')?.checked),
+          enableNeedy: Boolean($('scanNeedyChk')?.checked)
+        });
+        closeBombScanModal();
+      });
+    }
+  }
+
   function formatKeyCombo(e) {
     const parts = [];
     if (e.ctrlKey || e.metaKey) parts.push('ctrl');
@@ -1162,6 +1344,7 @@
     $('tbCmdBtn')?.addEventListener('click', openCommandPalette);
     $('tbModeSingle')?.addEventListener('click', () => setMode('single'));
     $('tbModeWorkspace')?.addEventListener('click', () => setMode('workspace'));
+    $('tbScanBtn')?.addEventListener('click', openBombScanModal);
     $('tbRoomBtn')?.addEventListener('click', () => window.openRoomModal());
     $('tbNotesBtn')?.addEventListener('click', () => toggleNotesDrawer());
     $('tbUndoBtn')?.addEventListener('click', () => S.undo(S.getPrefs().activeSection));
@@ -1256,6 +1439,35 @@
     $('roomBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'roomBackdrop') closeRoomModal(); });
     $('settingsCloseModalBtn')?.addEventListener('click', () => $('settingsBackdrop')?.classList.remove('open'));
     $('settingsBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'settingsBackdrop') $('settingsBackdrop').classList.remove('open'); });
+    $('scanCloseModalBtn')?.addEventListener('click', closeBombScanModal);
+    $('scanBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'scanBackdrop') closeBombScanModal(); });
+
+    // Intercept Ctrl+V paste while Bomb Scanner modal is open
+    window.addEventListener('paste', (e) => {
+      if (!$('scanBackdrop')?.classList.contains('open')) return;
+      const items = [...(e.clipboardData?.items || [])];
+      const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+      if (imgItem) {
+        e.preventDefault();
+        e.stopPropagation();
+        const file = imgItem.getAsFile();
+        if (file) {
+          const inp = $('scanFileInput');
+          if (inp && window.BombDragDrop) window.BombDragDrop.feedFileToInput(inp, file);
+        }
+      } else if (window.BombDragDrop && e.clipboardData) {
+        const txt = e.clipboardData.getData('text/plain') || e.clipboardData.getData('text/html');
+        const url = window.BombDragDrop.extractImageUrl(txt);
+        if (url) {
+          e.preventDefault();
+          e.stopPropagation();
+          window.BombDragDrop.fetchImageBlob(url, (file) => {
+            const inp = $('scanFileInput');
+            if (inp && file) window.BombDragDrop.feedFileToInput(inp, file);
+          });
+        }
+      }
+    }, true);
 
     // Global Keyboard Shortcuts
     window.addEventListener('keydown', (e) => {
@@ -1263,6 +1475,7 @@
       const sc = S.getPrefs().shortcuts || {};
 
       if (e.key === 'Escape') {
+        if ($('scanBackdrop')?.classList.contains('open')) { closeBombScanModal(); return; }
         if ($('cmdBackdrop')?.classList.contains('open')) { closeCommandPalette(); return; }
         if ($('roomBackdrop')?.classList.contains('open')) { closeRoomModal(); return; }
         if ($('settingsBackdrop')?.classList.contains('open')) { $('settingsBackdrop').classList.remove('open'); return; }
@@ -1424,6 +1637,7 @@
     openModule,
     spawnModuleInstance,
     removeModuleInstance,
+    openBombScanModal,
     focusSection,
     setMode,
     toggleTheme,
