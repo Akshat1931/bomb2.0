@@ -570,7 +570,7 @@ const TRIAL_SNIPPET = `
     isGuest = false;
     clearInterval(timerInterval);
     GATE.classList.add('is-hidden');
-    HUD.classList.add('is-visible');
+    HUD.classList.remove('is-visible');
     HUD_AVATAR.style.display = 'inline-block';
     HUD_AVATAR.src = getAvatarUrl(data);
     HUD_NAME.textContent = data.username || 'Approved';
@@ -582,7 +582,6 @@ const TRIAL_SNIPPET = `
   function renderTrial(data) {
     isGuest = false;
     GATE.classList.add('is-hidden');
-    HUD.classList.add('is-visible');
     HUD_AVATAR.style.display = 'inline-block';
     HUD_AVATAR.src = getAvatarUrl(data);
     HUD_NAME.textContent = data.username || 'Trial';
@@ -590,11 +589,13 @@ const TRIAL_SNIPPET = `
     HUD_LOGOUT.style.display = 'inline';
 
     trialEndEpoch = Date.now() + data.remaining_ms;
-    if (data.unlimited) { // no time limit: no countdown
+    if (data.unlimited) { // no time limit: no floating HUD needed
       clearInterval(timerInterval);
+      HUD.classList.remove('is-visible');
       HUD_BADGE.textContent = 'FULL ACCESS';
       return;
     }
+    HUD.classList.add('is-visible');
 
     function updateTick() {
       var remaining = trialEndEpoch - Date.now();

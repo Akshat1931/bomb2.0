@@ -1083,8 +1083,27 @@
       const hud = document.getElementById('__bombHud');
       document.body.classList.toggle('has-bomb-hud', Boolean(hud && hud.classList.contains('is-visible')));
     };
+    const renderSidebarAuth = () => {
+      const bar = $('sbAuthBar');
+      const u = window.__bombAuthUser;
+      if (!bar || !u || (u.status !== 'approved' && u.status !== 'trial')) {
+        if (bar) bar.style.display = 'none';
+        return;
+      }
+      const avatarUrl = (u.avatar && u.discord_id)
+        ? `https://cdn.discordapp.com/avatars/${encodeURIComponent(u.discord_id)}/${encodeURIComponent(u.avatar)}.png?size=64`
+        : '';
+      bar.style.display = 'flex';
+      bar.innerHTML = `
+        <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+          ${avatarUrl ? `<img src="${esc(avatarUrl)}" alt="" style="width:20px; height:20px; border-radius:50%; flex-shrink:0; border:1px solid var(--accent-border);">` : ''}
+          <span style="font-weight:700; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(u.username || 'Signed in')}</span>
+        </div>
+        <a href="/api/auth/logout" style="color:var(--text-muted); text-decoration:none; font-size:11px; flex-shrink:0;" title="Sign out">Sign out</a>`;
+    };
     hudObserver();
-    window.addEventListener('ktane:auth-updated', hudObserver);
+    renderSidebarAuth();
+    window.addEventListener('ktane:auth-updated', () => { hudObserver(); renderSidebarAuth(); });
     if (typeof MutationObserver !== 'undefined') {
       const mo = new MutationObserver(hudObserver);
       const hudEl = document.getElementById('__bombHud');

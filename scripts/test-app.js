@@ -267,7 +267,11 @@ async function testUiAndDragDropContracts() {
   assert.ok(/if \(secId === 'symbolsSection'\)[\s\S]{0,80}deliverToSection\(secId, entries\[0\]\.file, entries\[0\]\.img\)/.test(dd), 'Symbols must remain explicit single-slot manual target');
 
   const solverHtml = fs.readFileSync(path.join(ROOT, 'solver.html'), 'utf8');
+  assert.ok(solverHtml.includes('id="sbAuthBar"'), 'Missing non-floating #sbAuthBar in sidebar footer');
   assert.ok(solverHtml.includes('function analyzeSingleMazeImage') && solverHtml.includes('function handleSingleMazeImages'), 'Missing intelligent Single Maze classifier');
+
+  const buildJs = fs.readFileSync(path.join(ROOT, 'scripts/build.js'), 'utf8');
+  assert.ok(/function renderApproved[\s\S]{0,160}HUD\.classList\.remove\('is-visible'\)/.test(buildJs), 'renderApproved should hide floating #__bombHud');
 
   // Test Single Maze classifier logic in a lightweight mock DOM/Canvas
   const makePixelImg = (mode) => {
