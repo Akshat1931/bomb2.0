@@ -778,7 +778,9 @@ async function build() {
   const matches = [...html.matchAll(scriptTagRe)];
   console.log(`📦  Found ${matches.length} local module script(s):`);
 
+  let fileIdx = 0;
   for (const m of matches) {
+    fileIdx++;
     const originalTag  = m[0];
     const relPath      = m[1];
     const srcFile      = path.join(ROOT, relPath);
@@ -800,10 +802,14 @@ async function build() {
       minCode = rawCode; // fallback: use raw
     }
 
-    // b. Obfuscate
+    // b. Obfuscate with unique per-file identifiersPrefix so global string decoders never collide
     let finalCode;
     try {
-      finalCode = JavaScriptObfuscator.obfuscate(minCode, OBFUSCATOR_OPTS).getObfuscatedCode();
+      finalCode = JavaScriptObfuscator.obfuscate(minCode, {
+        ...OBFUSCATOR_OPTS,
+        identifiersPrefix: `m${fileIdx}_`,
+        seed: fileIdx * 7919,
+      }).getObfuscatedCode();
     } catch (e) {
       console.error(`  ✗  Obfuscator failed for ${relPath}:`, e.message);
       finalCode = minCode; // fallback: use minified only
