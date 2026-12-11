@@ -47,7 +47,13 @@ bomb2.0/
 │   ├── state-manager.js        # Persistence, undo/redo, toast notifications, error boundary
 │   ├── room-client.js          # Multiplayer room client, auto-sync, BroadcastChannel fallback
 │   ├── bomb-scanner.js         # Full bomb overview OCR, timer & 30s needy reminder
-│   └── app-shell.js            # Sidebar, topbar, Mode A/B controller, Command Palette, modals
+│   ├── app-shell.js            # Sidebar, topbar, Mode A/B controller, Command Palette, modals
+│   ├── bomb-logic.js           # Consolidated client-side readers & solvers (window.BombLogic)
+│   ├── logic-solver.js         # Propositional boolean evaluator
+│   ├── module-kit.js           # Shared UI & picture-input utilities for modular solvers
+│   ├── dragdrop-helper.js      # Global drag-and-drop & Discord link routing
+│   └── serial-bar.js           # Shared bomb serial bar
+├── modules/                    # All 34 game module controllers (*-module.js)
 ├── api/
 │   ├── rooms.js                # Vercel Serverless room API (Supabase + in-memory fallback)
 │   ├── reports.js              # User bug reports submission & retrieval
@@ -61,15 +67,11 @@ bomb2.0/
 │   └── supabase.js             # Zero-dependency Supabase REST client
 ├── supabase/
 │   └── schema.sql              # SQL migration for the `bomb_rooms` table
-├── scripts/
-│   ├── build.js                # Production bundler (Terser, Obfuscator, Gzip + AES-256-GCM)
-│   ├── dev-server.js           # Local dev server with static files + /api/rooms
-│   └── test-app.js             # Registry, Rooms API, Solvers, and UI contract tests
-├── bomb-logic.js               # Consolidated client-side readers & solvers (window.BombLogic)
-├── module-kit.js               # Shared UI & picture-input utilities for modular solvers
-├── dragdrop-helper.js          # Global drag-and-drop & Discord link routing
-├── serial-bar.js               # Shared bomb serial bar
-└── *-module.js                 # Individual game module controllers (34 solvers)
+└── scripts/
+    ├── build.js                # Production bundler (Terser, Obfuscator, Gzip + AES-256-GCM)
+    ├── dev-server.js           # Local dev server with static files + /api/rooms
+    ├── test-app.js             # Registry, Rooms API, Solvers, and UI contract tests
+    └── tools/                  # Legacy Python template extraction utilities
 ```
 
 ---

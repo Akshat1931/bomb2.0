@@ -36,6 +36,11 @@ async function testRegistryIntegrity() {
       `Missing section #${mod.sectionId} in solver.html for ${mod.name}`
     );
   }
+  const scriptMatches = [...html.matchAll(/<script\s+src="\.\/([^"?#]+\.js)(?:\?[^"]*)?"\s*><\/script>/gi)];
+  assert.ok(scriptMatches.length >= 44, `Expected >=44 local scripts in solver.html, got ${scriptMatches.length}`);
+  for (const [, relPath] of scriptMatches) {
+    assert.ok(fs.existsSync(path.join(ROOT, relPath)), `Missing local script referenced in solver.html: ${relPath}`);
+  }
   assert.ok(fuzzyScore(BY_SECTION.whosSection, 'wof') > 0, 'Fuzzy alias wof failed');
   assert.ok(fuzzyScore(BY_SECTION.complexWiresSection, 'cw') > 0, 'Fuzzy alias cw failed');
   assert.ok(fuzzyScore(BY_SECTION.bluescreenSection, 'blue screen') > 0, 'Multi-word fuzzy match failed for Bluescreen');
@@ -276,7 +281,7 @@ async function testUiAndDragDropContracts() {
   const smSrc = fs.readFileSync(path.join(ROOT, 'core/state-manager.js'), 'utf8');
   assert.ok(smSrc.includes("!IS_EMBED && prefs.mode === 'workspace'"), 'Embed iframe must force data-mode="single" so section renders visible');
 
-  const dd = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  const dd = fs.readFileSync(path.join(ROOT, 'core/dragdrop-helper.js'), 'utf8');
   assert.ok(dd.includes('handleDataTransferAll'), 'Missing multi-file handleDataTransferAll in dragdrop-helper.js');
   assert.ok(dd.includes('!droppedSecEl'), 'Bomb auto-detect must only trigger outside module .page-section');
   assert.ok(dd.includes("replace(/__\\d+$/, '')"), 'deliverBatchToSection must normalize multi-instance __N IDs');
@@ -387,7 +392,7 @@ async function testUiAndDragDropContracts() {
   assert.ok(global.document.getElementById('tbNeedyBtn').textContent.includes('Needy 30s'));
 
   // Verify DragDrop bomb overview hook & Bug Report API + Admin integration
-  const ddSrc = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  const ddSrc = fs.readFileSync(path.join(ROOT, 'core/dragdrop-helper.js'), 'utf8');
   assert.ok(ddSrc.includes('quickAutoOpenBomb') && ddSrc.includes('looksLikeBombOverview'), 'dragdrop-helper missing direct bomb overview auto-open');
 
   process.env.ADMIN_SECRET = 'test_admin_key_123';
@@ -472,9 +477,9 @@ async function testUiAndDragDropContracts() {
 async function testBluescreenAndSearch() {
   global.window = {};
   delete global.document;
-  require(path.join(ROOT, 'bomb-logic.js'));
-  require(path.join(ROOT, 'bluescreen-module.js'));
-  require(path.join(ROOT, 'search-module.js'));
+  require(path.join(ROOT, 'core/bomb-logic.js'));
+  require(path.join(ROOT, 'modules/bluescreen-module.js'));
+  require(path.join(ROOT, 'modules/search-module.js'));
 
   const BS = global.window.BluescreenSolver;
   assert.ok(BS, 'BluescreenSolver must be exported');
@@ -570,11 +575,11 @@ async function testBluescreenAndSearch() {
   assert.deepStrictEqual(solved.uniqueWords.sort(), ['BEST', 'BIRD']);
 
   // Integration wiring checks
-  const ddSrc = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  const ddSrc = fs.readFileSync(path.join(ROOT, 'core/dragdrop-helper.js'), 'utf8');
   for (const sec of ['bluescreenSection', 'balanceSection', 'echoSection', 'simpleWiresSection', 'memorySection']) {
     assert.ok(ddSrc.includes(`case '${sec}':`), `Missing dragdrop wiring for ${sec}`);
   }
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'serial-bar.js'), 'utf8');
+  const sbSrc = fs.readFileSync(path.join(ROOT, 'core/serial-bar.js'), 'utf8');
   assert.ok(sbSrc.includes('bluescreenSerialInput') && sbSrc.includes('simpleWiresSerialInput'), 'Missing serial-bar wiring');
 
   console.log('✓ Bluescreen & upgraded Search tests passed');
@@ -584,11 +589,11 @@ async function testBalanceEchoSimpleWiresAndMemory() {
   const prevBombLogic = global.window?.BombLogic;
   global.window = prevBombLogic ? { BombLogic: prevBombLogic } : {};
   delete global.document;
-  if (!global.window.BombLogic) require(path.join(ROOT, 'bomb-logic.js'));
-  require(path.join(ROOT, 'balance-module.js'));
-  require(path.join(ROOT, 'echo-module.js'));
-  require(path.join(ROOT, 'simple-wires-module.js'));
-  require(path.join(ROOT, 'memory-module.js'));
+  if (!global.window.BombLogic) require(path.join(ROOT, 'core/bomb-logic.js'));
+  require(path.join(ROOT, 'modules/balance-module.js'));
+  require(path.join(ROOT, 'modules/echo-module.js'));
+  require(path.join(ROOT, 'modules/simple-wires-module.js'));
+  require(path.join(ROOT, 'modules/memory-module.js'));
 
   // 1. Balance Solver & OCR repair
   const Bal = global.window.BalanceSolver;
