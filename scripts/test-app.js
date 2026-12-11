@@ -331,6 +331,39 @@ async function testUiAndDragDropContracts() {
   assert.strictEqual(BS.detectRedBatteryBorder(redBuf, 40, 40), true);
   assert.strictEqual(BS.parseTimerString('06:00'), 360);
 
+  // Synthetic 3x3 bomb image WITH bright gold/yellow puzzle interiors (Chess/Limbo/Wires)
+  const gw = 300, gh = 300;
+  const gridBuf = new Uint8ClampedArray(gw * gh * 4);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const idx = (y * gw + x) * 4;
+      const gx = x >= 6 && x < 294;
+      const rIdx = Math.floor((y - 6) / 96);
+      const cIdx = Math.floor((x - 6) / 96);
+      const ry = (y - 6) - rIdx * 96;
+      const cx = (x - 6) - cIdx * 96;
+      const inGutter = !gx || ry < 2 || ry > 93 || cx < 2 || cx > 93;
+      const inHeaderTitle = !inGutter && ry >= 6 && ry <= 12 && cx >= 28 && cx <= 68;
+      const inPuzzleGold = !inGutter && ry >= 25 && ry <= 85 && cx >= 20 && cx <= 76 && (cIdx === 1 || rIdx === 2);
+      if (inHeaderTitle || inPuzzleGold) {
+        gridBuf[idx] = 232; gridBuf[idx + 1] = 190; gridBuf[idx + 2] = 110; gridBuf[idx + 3] = 255;
+      } else if (inGutter) {
+        gridBuf[idx] = 18; gridBuf[idx + 1] = 20; gridBuf[idx + 2] = 26; gridBuf[idx + 3] = 255;
+      } else {
+        gridBuf[idx] = 42; gridBuf[idx + 1] = 46; gridBuf[idx + 2] = 56; gridBuf[idx + 3] = 255;
+      }
+    }
+  }
+  const geomRes = BS.estimateGridGeometry(gridBuf, gw, gh);
+  assert.strictEqual(geomRes.cols, 3, 'estimateGridGeometry failed to detect 3 columns with gold puzzle interiors');
+  assert.strictEqual(geomRes.rows.length, 3, 'estimateGridGeometry failed to detect 3 rows with gold puzzle interiors');
+  assert.strictEqual(BS.matchBombTitleToModule('MAZE').sectionId, 'solverSection');
+  assert.strictEqual(BS.matchBombTitleToModule('CHESS').sectionId, 'chessSection');
+  assert.strictEqual(BS.matchBombTitleToModule('SYMBOLS').sectionId, 'symbolsSection');
+  assert.strictEqual(BS.matchBombTitleToModule('CIRCUIT').sectionId, 'circuitSection');
+  assert.strictEqual(BS.matchBombTitleToModule('LOGIC').sectionId, 'logicSection');
+  assert.strictEqual(BS.matchBombTitleToModule('WIRES').infoOnly, true);
+
   BS.applyScanSelectionToWorkspace(
     ['pipesSection', 'switchesSection', 'knobsSection', 'searchSection', 'searchSection', 'knobsSection', 'switchesSection', 'pipesSection'],
     { clearFirst: true, timerStr: '06:00', autoStartTimer: false, enableNeedy: true }

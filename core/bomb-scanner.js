@@ -25,6 +25,7 @@
     { keys: ['MINES', 'MINESWEEPER'], sectionId: 'minesweeperSection', label: 'Minesweeper' },
     { keys: ['WIRE SEQUENCES', 'WIRE SEQUENCE', 'WIRE SEQ', 'WIRES SEQ'], sectionId: 'wiresSection', label: 'Wire Sequences' },
     { keys: ['WIRE PLACEMENT', 'WIRE PLACEMENTS', 'WIRES PLACEMENT'], sectionId: 'wireplaceSection', label: 'Wire Placement' },
+    { keys: ['WIRES'], sectionId: null, label: 'Simple Wires (No solver tab)', infoOnly: true },
     { keys: ['PASSWORD', 'PASSWORDS'], sectionId: 'passwordSection', label: 'Password' },
     { keys: ['MORSE CODE', 'MORSE'], sectionId: 'morseSection', label: 'Morse Code' },
     { keys: ['DIAGRAM', 'VENN DIAGRAM', 'VENN'], sectionId: 'vennSection', label: 'Venn Diagram' },
@@ -169,139 +170,182 @@
   }
 
   function estimateGridGeometry(data, w, h) {
-    // 1. Project gold title pixels per row
-    const rowGold = new Uint16Array(h);
-    const colGold = new Uint16Array(w);
-    const colCardBright = new Uint32Array(w);
-
-    for (let y = 0; y < h; y++) {
-      let rg = 0;
+    // 1. Determine horizontal bounds [gridX0, gridX1] from card slate interiors vs outer canvas
+    const bgR = data[8], bgG = data[9], bgB = data[10]; // sample near top-left corner
+    const colCardCount = new Uint32Array(w);
+    const maxScanY = Math.round(h * 0.76);
+    for (let y = Math.round(h * 0.04); y < maxScanY; y += 2) {
       for (let x = 0; x < w; x++) {
         const idx = (y * w + x) * 4;
         const r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        if (isGoldTitlePixel(r, g, b)) {
-          rg++;
-          colGold[x]++;
-        }
-        if (y < h * 0.78 && r > 28 && r < 90 && g > 30 && g < 95 && b > 36 && b < 110) {
-          colCardBright[x]++;
+        const diffBg = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+        if (diffBg > 24 || (r >= 24 && r <= 75 && g >= 26 && g <= 80 && b >= 30 && b <= 95)) {
+          colCardCount[x]++;
         }
       }
-      rowGold[y] = rg;
     }
 
-    // Find horizontal spans with significant gold title density
-    const rowFlags = new Array(h);
-    const minRowGold = Math.max(6, Math.round(w * 0.01));
-    for (let y = 0; y < h; y++) rowFlags[y] = rowGold[y] >= minRowGold;
-    let titleBands = clusterIntervals(rowFlags, Math.max(2, Math.round(h * 0.008)), Math.max(4, Math.round(h * 0.008)));
-
-    // Drop bottom footer false-positives (like coin icon / Mora badge sitting below uniform grid spacing)
-    if (titleBands.length >= 2) {
-      const centers = titleBands.map(([y0, y1]) => (y0 + y1) / 2);
-      const gaps = [];
-      for (let i = 1; i < centers.length; i++) gaps.push(centers[i] - centers[i - 1]);
-      const baseGap = gaps[0];
-      // Filter if last band sits way below or way closer than expected card spacing or sits in bottom 15% without matching cell size
-      const kept = [titleBands[0]];
-      for (let i = 1; i < titleBands.length; i++) {
-        const curGap = centers[i] - (kept[kept.length - 1][0] + kept[kept.length - 1][1]) / 2;
-        if (curGap <= baseGap * 1.45 && (titleBands[i][0] - titleBands[i][1]) > -h * 0.06) {
-          kept.push(titleBands[i]);
-        }
-      }
-      titleBands = kept;
-    }
-
-    // Determine horizontal grid bounds [gridX0, gridX1]
     let gridX0 = Math.round(w * 0.02);
     let gridX1 = Math.round(w * 0.98);
-    const threshCol = Math.round(h * 0.14);
+    const threshCol = Math.round(maxScanY * 0.14);
     for (let x = 0; x < Math.round(w * 0.25); x++) {
-      if (colCardBright[x] >= threshCol) { gridX0 = Math.max(0, x - 4); break; }
+      if (colCardCount[x] >= threshCol) { gridX0 = Math.max(0, x - 3); break; }
     }
     for (let x = w - 1; x >= Math.round(w * 0.75); x--) {
-      if (colCardBright[x] >= threshCol) { gridX1 = Math.min(w, x + 4); break; }
+      if (colCardCount[x] >= threshCol) { gridX1 = Math.min(w, x + 3); break; }
     }
     const gridW = Math.max(60, gridX1 - gridX0);
 
-    // Choose column count (2, 3, or 4) that best explains vertical gutters & centered gold text
+    // 2. Locate Row 0 header band strictly within top 22% of image
+    //    (immune to Chessboard/Circuit/Wires/Limbo yellow pixels lower inside cards)
+    const topLimY = Math.min(h, Math.max(24, Math.round(h * 0.22)));
+    const topFlags = new Array(topLimY).fill(false);
+    const minRowGold = Math.max(6, Math.round(gridW * 0.012));
+    for (let y = 0; y < topLimY; y++) {
+      let rg = 0;
+      for (let x = gridX0; x < gridX1; x++) {
+        const idx = (y * w + x) * 4;
+        if (isGoldTitlePixel(data[idx], data[idx + 1], data[idx + 2])) rg++;
+      }
+      topFlags[y] = rg >= minRowGold;
+    }
+    const topBands = clusterIntervals(topFlags, Math.max(2, Math.round(h * 0.008)), Math.max(3, Math.round(h * 0.006)));
+    const row0Band = topBands[0] || [Math.round(h * 0.04), Math.round(h * 0.09)];
+
+    // 3. Score candidate column counts (2, 3, 4) using ONLY Row 0's header band + dark vertical gutters
+    const bandCenterY0 = Math.max(0, row0Band[0] - 2);
+    const bandCenterY1 = Math.min(h, row0Band[1] + 2);
+    const colHeaderGold = new Uint16Array(w);
+    for (let y = bandCenterY0; y < bandCenterY1; y++) {
+      for (let x = gridX0; x < gridX1; x++) {
+        const idx = (y * w + x) * 4;
+        if (isGoldTitlePixel(data[idx], data[idx + 1], data[idx + 2])) colHeaderGold[x]++;
+      }
+    }
+
     let bestCols = 3;
     let bestColScore = -Infinity;
     for (const cCand of [2, 3, 4]) {
-      const cellW = gridW / cCand;
-      let centerGold = 0, edgeGold = 0;
+      const cw = gridW / cCand;
+      let centerGold = 0, gutterGold = 0, darkGutters = 0;
       for (let c = 0; c < cCand; c++) {
-        const cx0 = Math.round(gridX0 + c * cellW);
-        const cx1 = Math.round(cx0 + cellW);
+        const cx0 = Math.round(gridX0 + c * cw);
+        const cx1 = Math.round(cx0 + cw);
         for (let x = cx0; x < cx1; x++) {
-          const rel = (x - cx0) / cellW;
-          if (rel > 0.2 && rel < 0.8) centerGold += colGold[x] || 0;
-          if (rel < 0.06 || rel > 0.94) edgeGold += colGold[x] || 0;
+          const rel = (x - cx0) / cw;
+          if (rel > 0.22 && rel < 0.78) centerGold += colHeaderGold[x] || 0;
+          else if (rel < 0.07 || rel > 0.93) gutterGold += colHeaderGold[x] || 0;
+        }
+        // Check vertical dark divider gutter between adjacent columns
+        if (c > 0) {
+          const gx = Math.round(gridX0 + c * cw);
+          let dark = 0, total = 0;
+          for (let y = Math.round(h * 0.08); y < Math.min(h, Math.round(h * 0.65)); y += 4) {
+            for (let dx = -2; dx <= 2; dx++) {
+              const px = Math.min(w - 1, Math.max(0, gx + dx));
+              const idx = (y * w + px) * 4;
+              const lum = data[idx] + data[idx + 1] + data[idx + 2];
+              total++;
+              if (lum < 115) dark++;
+            }
+          }
+          if (total > 0) darkGutters += (dark / total) * 200;
         }
       }
-      // Prefer highest center-vs-edge ratio; slight bias toward 3 columns when tied (standard bomb face)
-      const score = centerGold - edgeGold * 3 + (cCand === 3 ? 80 : 0);
+      const score = centerGold - gutterGold * 4 + darkGutters / Math.max(1, cCand - 1) + (cCand === 3 ? 40 : 0);
       if (score > bestColScore) {
         bestColScore = score;
         bestCols = cCand;
       }
     }
 
+    // 4. Step row-by-row using square card pitch (cellW), refining each row strictly inside its top header strip
     const cellW = gridW / bestCols;
     const rows = [];
-    if (titleBands.length >= 2) {
-      const pitch = (titleBands[1][0] - titleBands[0][0]);
-      for (let i = 0; i < titleBands.length; i++) {
-        rows.push({ y0: Math.max(0, titleBands[i][0] - Math.round(pitch * 0.08)), pitch, band: titleBands[i] });
+    let curY0 = Math.max(0, row0Band[0] - Math.round(cellW * 0.062));
+
+    for (let r = 0; r < 4; r++) {
+      if (curY0 + cellW * 0.65 > h) break;
+
+      const winStart = Math.max(0, Math.round(curY0 + cellW * 0.015));
+      const winEnd = Math.min(h, Math.round(curY0 + cellW * 0.22));
+      const winLen = Math.max(0, winEnd - winStart);
+      if (winLen < 6) break;
+
+      const winFlags = new Array(winLen).fill(false);
+      let maxRowHits = 0;
+      for (let y = winStart; y < winEnd; y++) {
+        let rg = 0;
+        for (let c = 0; c < bestCols; c++) {
+          const tx0 = Math.round(gridX0 + c * cellW + cellW * 0.14);
+          const tx1 = Math.round(gridX0 + (c + 1) * cellW - cellW * 0.19);
+          for (let x = tx0; x < tx1; x++) {
+            const idx = (y * w + x) * 4;
+            if (isGoldTitlePixel(data[idx], data[idx + 1], data[idx + 2])) rg++;
+          }
+        }
+        if (rg > maxRowHits) maxRowHits = rg;
+        winFlags[y - winStart] = rg >= minRowGold;
       }
-    } else if (titleBands.length === 1) {
-      rows.push({ y0: Math.max(0, titleBands[0][0] - Math.round(cellW * 0.08)), pitch: cellW, band: titleBands[0] });
-    } else {
-      // Fallback uniform 3x3
-      const pitch = Math.round(h / 3);
-      for (let r = 0; r < 3; r++) rows.push({ y0: r * pitch, pitch, band: [r * pitch + 8, r * pitch + Math.round(pitch * 0.16)] });
+
+      const bands = clusterIntervals(winFlags, Math.max(2, Math.round(cellW * 0.012)), Math.max(3, Math.round(cellW * 0.012)));
+      if (r > 0 && !bands.length && maxRowHits < minRowGold) {
+        break; // Reached footer or bottom below last card row
+      }
+
+      const foundBand = bands[0]
+        ? [winStart + bands[0][0], winStart + bands[0][1]]
+        : [Math.round(curY0 + cellW * 0.05), Math.round(curY0 + cellW * 0.13)];
+
+      const refinedY0 = Math.max(0, foundBand[0] - Math.round(cellW * 0.062));
+      rows.push({ y0: refinedY0, pitch: cellW, band: foundBand });
+      curY0 = refinedY0 + Math.round(cellW * 1.015);
     }
 
     return { gridX0, gridX1, cols: bestCols, cellW, rows };
   }
 
   function renderCleanTitleCrop(srcCanvas, x0, y0, cw, ch) {
-    const padX = 12, padY = 8;
-    const scale = Math.max(2, Math.min(4, Math.round(72 / Math.max(12, ch))));
-    const outW = Math.max(32, Math.round(cw * scale) + padX * 2);
-    const outH = Math.max(24, Math.round(ch * scale) + padY * 2);
+    // Upscale smooth grayscale FIRST so small serif titles remain anti-aliased for Tesseract
+    const padX = 16, padY = 10;
+    const scale = Math.max(3, Math.min(5, Math.round(80 / Math.max(12, ch))));
+    const scaledW = Math.max(12, Math.round(cw * scale));
+    const scaledH = Math.max(12, Math.round(ch * scale));
+    const outW = scaledW + padX * 2;
+    const outH = scaledH + padY * 2;
 
-    const tmp = document.createElement('canvas');
-    tmp.width = Math.max(1, cw);
-    tmp.height = Math.max(1, ch);
-    const tCtx = tmp.getContext('2d', { willReadFrequently: true });
-    tCtx.drawImage(srcCanvas, x0, y0, cw, ch, 0, 0, cw, ch);
-    const d = tCtx.getImageData(0, 0, cw, ch);
-    const px = d.data;
-
-    let goldCount = 0;
-    for (let i = 0; i < px.length; i += 4) {
-      const r = px[i], g = px[i + 1], b = px[i + 2];
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      const isText = isGoldTitlePixel(r, g, b) || (lum > 118 && r >= b + 12);
-      if (isGoldTitlePixel(r, g, b)) goldCount++;
-      const v = isText ? 0 : 255;
-      px[i] = v; px[i + 1] = v; px[i + 2] = v; px[i + 3] = 255;
-    }
-    tCtx.putImageData(d, 0, 0);
+    const rawTmp = document.createElement('canvas');
+    rawTmp.width = Math.max(1, cw);
+    rawTmp.height = Math.max(1, ch);
+    rawTmp.getContext('2d').drawImage(srcCanvas, x0, y0, cw, ch, 0, 0, cw, ch);
 
     const out = document.createElement('canvas');
     out.width = outW;
     out.height = outH;
-    const oCtx = out.getContext('2d');
-    oCtx.fillStyle = '#ffffff';
+    const oCtx = out.getContext('2d', { willReadFrequently: true });
+    oCtx.fillStyle = '#242934';
     oCtx.fillRect(0, 0, outW, outH);
     oCtx.imageSmoothingEnabled = true;
     oCtx.imageSmoothingQuality = 'high';
-    oCtx.drawImage(tmp, 0, 0, cw, ch, padX, padY, outW - padX * 2, outH - padY * 2);
+    oCtx.drawImage(rawTmp, 0, 0, cw, ch, padX, padY, scaledW, scaledH);
 
-    return { canvas: out, goldCount };
+    const d = oCtx.getImageData(0, 0, outW, outH);
+    const px = d.data;
+    let goldCount = 0;
+
+    for (let i = 0; i < px.length; i += 4) {
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      if (isGoldTitlePixel(r, g, b)) goldCount++;
+      const goldness = Math.max(0, (r * 0.56 + g * 0.44) - b * 0.44);
+      const darkInk = Math.max(0, Math.min(255, Math.round(255 - (goldness - 42) * 2.15)));
+      px[i] = darkInk;
+      px[i + 1] = darkInk;
+      px[i + 2] = darkInk;
+      px[i + 3] = 255;
+    }
+    oCtx.putImageData(d, 0, 0);
+
+    return { canvas: out, goldCount: Math.round(goldCount / (scale * scale)) };
   }
 
   function detectCellLedStatus(data, w, h, cx0, cy0, cw, ch) {
@@ -421,58 +465,65 @@
     const totalSlots = geom.rows.length * geom.cols;
     let processed = 0;
 
-    for (let r = 0; r < geom.rows.length; r++) {
-      const rowInfo = geom.rows[r];
-      const cellH = Math.max(geom.cellW * 0.85, rowInfo.pitch || geom.cellW);
-      const bandTop = Math.max(0, Math.min(rowInfo.y0, rowInfo.band[0] - 4));
-      const bandH = Math.max(14, (rowInfo.band[1] - bandTop) + 6);
+    try {
+      for (let r = 0; r < geom.rows.length; r++) {
+        const rowInfo = geom.rows[r];
+        const cellH = Math.max(geom.cellW * 0.85, rowInfo.pitch || geom.cellW);
+        const bandTop = Math.max(0, Math.min(rowInfo.y0 + Math.round(cellH * 0.02), rowInfo.band[0] - 4));
+        const bandH = Math.max(14, (rowInfo.band[1] - bandTop) + 5);
 
-      for (let c = 0; c < geom.cols; c++) {
-        processed++;
-        const cx0 = Math.round(geom.gridX0 + c * geom.cellW);
-        const cw = Math.round(geom.cellW);
-        const tx0 = Math.max(0, Math.round(cx0 + cw * 0.08));
-        const tw = Math.max(20, Math.round(cw * 0.76));
+        for (let c = 0; c < geom.cols; c++) {
+          processed++;
+          const cx0 = Math.round(geom.gridX0 + c * geom.cellW);
+          const cw = Math.round(geom.cellW);
+          const tx0 = Math.max(0, Math.round(cx0 + cw * 0.13));
+          const tw = Math.max(20, Math.round(cw * 0.68));
 
-        const { canvas: titleCanvas, goldCount } = renderCleanTitleCrop(canvas, tx0, bandTop, tw, bandH);
-        if (goldCount < 10) continue; // Empty card slot
+          const { canvas: titleCanvas, goldCount } = renderCleanTitleCrop(canvas, tx0, bandTop, tw, bandH);
+          if (goldCount < 8) continue; // Empty card slot
 
-        if (onProgress) onProgress(`Reading module ${processed}/${totalSlots}…`);
-        let rawText = '';
-        try {
-          const ocrRes = await worker.recognize(titleCanvas);
-          rawText = (ocrRes?.data?.text || '').trim();
-        } catch {}
+          if (onProgress) onProgress(`Reading module ${processed}/${totalSlots}…`);
+          let rawText = '';
+          try {
+            const ocrRes = await worker.recognize(titleCanvas);
+            rawText = (ocrRes?.data?.text || '').trim();
+          } catch {}
 
-        const led = detectCellLedStatus(data, w, h, cx0, rowInfo.y0, cw, cellH);
-        const match = matchBombTitleToModule(rawText);
+          const led = detectCellLedStatus(data, w, h, cx0, rowInfo.y0, cw, cellH);
+          const match = matchBombTitleToModule(rawText);
 
-        cards.push({
-          row: r,
-          col: c,
-          rawText,
-          led,
-          match,
-          sectionId: match?.sectionId || null,
-          label: match?.label || rawText || `Slot (${r + 1},${c + 1})`,
-          needy: Boolean(match?.needy),
-          infoOnly: Boolean(match?.infoOnly),
-          confidence: match?.confidence || 0
-        });
+          cards.push({
+            row: r,
+            col: c,
+            rawText,
+            led,
+            match,
+            sectionId: match?.sectionId || null,
+            label: match?.label || rawText || `Slot (${r + 1},${c + 1})`,
+            needy: Boolean(match?.needy),
+            infoOnly: Boolean(match?.infoOnly),
+            confidence: match?.confidence || 0
+          });
+        }
       }
+
+      const lastRow = geom.rows[geom.rows.length - 1];
+      const gridBottomY = lastRow ? (lastRow.y0 + (lastRow.pitch || geom.cellW)) : h;
+      const detectedTimer = await detectFooterTimer(canvas, data, w, h, gridBottomY, worker);
+
+      return {
+        rows: geom.rows.length,
+        cols: geom.cols,
+        hasRedBatteryBorder,
+        detectedTimer,
+        cards
+      };
+    } finally {
+      // Restore default Tesseract whitelist so Search / Who's on First / Logic OCR stay clean
+      try {
+        await worker.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' });
+      } catch {}
     }
-
-    const lastRow = geom.rows[geom.rows.length - 1];
-    const gridBottomY = lastRow ? (lastRow.y0 + (lastRow.pitch || geom.cellW)) : h;
-    const detectedTimer = await detectFooterTimer(canvas, data, w, h, gridBottomY, worker);
-
-    return {
-      rows: geom.rows.length,
-      cols: geom.cols,
-      hasRedBatteryBorder,
-      detectedTimer,
-      cards
-    };
   }
 
   /**
@@ -794,6 +845,12 @@
         autoStartTimer: Boolean(scan.detectedTimer),
         enableNeedy: hasNeedy
       });
+
+      const unknownCount = scan.cards.filter((c) => !c.match).length;
+      if (unknownCount > 0 && window.BombWorkspace?.openBombScanModal) {
+        window.BombWorkspace.openBombScanModal();
+        window.BombUI?.toast(`Opened ${chosen.length} modules — ${unknownCount} title(s) need quick check`, 'info', 3400);
+      }
       return scan;
     } catch (err) {
       window.BombUI?.toast(err.message || 'Could not auto-scan bomb screenshot', 'err', 3500);
@@ -807,6 +864,7 @@
     normalizeTitle,
     matchBombTitleToModule,
     detectRedBatteryBorder,
+    estimateGridGeometry,
     looksLikeBombOverview,
     scanBombImage,
     quickAutoOpenBomb,
