@@ -324,17 +324,32 @@
   }
 
   function routeDropToActiveModule(dataTransfer, targetEl) {
+    const onBombDropTarget = Boolean(targetEl?.closest?.('#tbScanBtn, #wsEmptyState, #wsDock'));
+    const insideSpecificModuleZone = Boolean(
+      targetEl?.closest?.('[data-dd-attached], .box, .chess-dropzone, .sym-slot, .logic-stage-card, .mk-dropzone, .morse-dropzone, .whos-dropzone, .piano-drop, .password-drop')
+    );
     const targetSec = targetEl?.closest?.('.page-section')?.id || getActiveSection();
-    if (targetSec && window.BombWorkspace?.focusSection) {
-      window.BombWorkspace.focusSection(targetSec);
-    }
+
     handleDataTransferAll(dataTransfer, (entries) => {
       if (!entries || !entries.length) return;
-      if (entries.length === 1) {
-        deliverBatchToSection(targetSec, entries);
-      } else {
-        deliverBatchToSection(targetSec, entries);
+      const firstImg = entries[0]?.img;
+      if (
+        firstImg &&
+        window.BombScanner &&
+        (onBombDropTarget ||
+          (!insideSpecificModuleZone &&
+            entries.length === 1 &&
+            typeof window.BombScanner.looksLikeBombOverview === 'function' &&
+            window.BombScanner.looksLikeBombOverview(firstImg)))
+      ) {
+        window.BombScanner.quickAutoOpenBomb(firstImg);
+        return;
       }
+
+      if (targetSec && window.BombWorkspace?.focusSection) {
+        window.BombWorkspace.focusSection(targetSec);
+      }
+      deliverBatchToSection(targetSec, entries);
     });
   }
 

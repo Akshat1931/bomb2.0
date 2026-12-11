@@ -717,12 +717,99 @@
     else initTopbarTimers();
   }
 
+  /**
+   * Fast (~4ms) heuristic check whether an image looks like a multi-module
+   * full bomb overview card (>= 2 horizontal gold-title bands and >= 3 populated cells).
+   */
+  function looksLikeBombOverview(img) {
+    try {
+      const iw = img?.naturalWidth || img?.width || 0;
+      const ih = img?.naturalHeight || img?.height || 0;
+      if (!iw || !ih) return false;
+      const maxDim = 420;
+      const scale = Math.min(1, maxDim / Math.max(iw, ih));
+      const w = Math.max(1, Math.round(iw * scale));
+      const h = Math.max(1, Math.round(ih * scale));
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      const { data } = ctx.getImageData(0, 0, w, h);
+      const geom = estimateGridGeometry(data, w, h);
+      if (geom.rows.length < 2 || geom.cols < 2) return false;
+
+      let goldCells = 0;
+      for (let r = 0; r < geom.rows.length; r++) {
+        const rowInfo = geom.rows[r];
+        const bandTop = Math.max(0, rowInfo.band[0] - 2);
+        const bandBot = Math.min(h, rowInfo.band[1] + 2);
+        for (let col = 0; col < geom.cols; col++) {
+          const cx0 = Math.round(geom.gridX0 + col * geom.cellW + geom.cellW * 0.1);
+          const cx1 = Math.round(geom.gridX0 + (col + 1) * geom.cellW - geom.cellW * 0.1);
+          let hits = 0;
+          for (let y = bandTop; y < bandBot; y++) {
+            for (let x = cx0; x < cx1; x += 2) {
+              const idx = (y * w + x) * 4;
+              if (isGoldTitlePixel(data[idx], data[idx + 1], data[idx + 2])) hits++;
+            }
+          }
+          if (hits >= 5) goldCells++;
+        }
+      }
+      return goldCells >= 3;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * One-step bomb drop handler: scans the full bomb screenshot and opens
+   * all detected unsolved modules (including duplicates) directly into Workspace.
+   */
+  async function quickAutoOpenBomb(img) {
+    if (!img) return;
+    window.BombUI?.toast('🔍 Scanning bomb screenshot…', 'info', 2500);
+    try {
+      const scan = await scanBombImage(img);
+      try { window.dispatchEvent(new CustomEvent('ktane:bomb-scanned', { detail: scan })); } catch {}
+
+      const chosen = scan.cards
+        .filter((c) => c.led !== 'solved' && c.sectionId)
+        .map((c) => c.sectionId);
+      if (scan.hasRedBatteryBorder && !chosen.includes('batteriesSection')) {
+        chosen.push('batteriesSection');
+      }
+
+      if (!chosen.length) {
+        window.BombWorkspace?.openBombScanModal?.();
+        window.BombUI?.toast('Review scanned modules in the Bomb Scanner modal', 'info', 2800);
+        return scan;
+      }
+
+      const hasNeedy = scan.cards.some((c) => c.needy);
+      applyScanSelectionToWorkspace(chosen, {
+        clearFirst: true,
+        timerStr: scan.detectedTimer || undefined,
+        autoStartTimer: Boolean(scan.detectedTimer),
+        enableNeedy: hasNeedy
+      });
+      return scan;
+    } catch (err) {
+      window.BombUI?.toast(err.message || 'Could not auto-scan bomb screenshot', 'err', 3500);
+      window.BombWorkspace?.openBombScanModal?.();
+      return null;
+    }
+  }
+
   window.BombScanner = {
     TITLE_MAP,
     normalizeTitle,
     matchBombTitleToModule,
     detectRedBatteryBorder,
+    looksLikeBombOverview,
     scanBombImage,
+    quickAutoOpenBomb,
     applyScanSelectionToWorkspace,
     setBombTimer,
     setNeedyReminder,

@@ -339,6 +339,51 @@ async function testUiAndDragDropContracts() {
   assert.strictEqual(global.document.getElementById('tbBombTimerDisp').textContent, '06:00');
   assert.ok(global.document.getElementById('tbNeedyBtn').textContent.includes('Needy 30s'));
 
+  // Verify DragDrop bomb overview hook & Bug Report API + Admin integration
+  const ddSrc = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
+  assert.ok(ddSrc.includes('quickAutoOpenBomb') && ddSrc.includes('looksLikeBombOverview'), 'dragdrop-helper missing direct bomb overview auto-open');
+
+  process.env.ADMIN_SECRET = 'test_admin_key_123';
+  const reportsHandler = require(path.join(ROOT, 'api/reports.js'));
+  const adminHandler = require(path.join(ROOT, 'api/admin.js'));
+
+  // Submit bug report (with valid tiny PNG data URL and XSS probe string)
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  let repRes = mockRes();
+  await reportsHandler({
+    method: 'POST',
+    body: {
+      username: 'Tester<script>',
+      discordId: '123456',
+      moduleId: 'memorySection',
+      message: 'Memory stage 2 stuck <img src=x>',
+      screenshotDataUrl: tinyPng
+    }
+  }, repRes);
+  assert.strictEqual(repRes.statusCode, 200);
+  assert.strictEqual(repRes.body.ok, true);
+  const repId = repRes.body.id;
+
+  // Reject unauthenticated GET /api/reports
+  let getUnauth = mockRes();
+  await reportsHandler({ method: 'GET', query: { key: 'wrong' } }, getUnauth);
+  assert.strictEqual(getUnauth.statusCode, 403);
+
+  // Authorized GET /api/reports returns saved report
+  let getAuth = mockRes();
+  await reportsHandler({ method: 'GET', query: { key: 'test_admin_key_123' } }, getAuth);
+  assert.strictEqual(getAuth.statusCode, 200);
+  assert.ok(getAuth.body.reports.some((r) => r.id === repId && r.screenshot === tinyPng));
+
+  // Admin dashboard GET renders escaped bug report & screenshot thumbnail
+  const adminGet = mockRes();
+  adminGet.redirect = () => {};
+  await adminHandler({ method: 'GET', query: { key: 'test_admin_key_123' } }, adminGet);
+  assert.strictEqual(adminGet.statusCode, 200);
+  assert.ok(adminGet.body.includes('Tester&lt;script&gt;'), 'Admin HTML must escape reporter name');
+  assert.ok(adminGet.body.includes('Memory stage 2 stuck &lt;img src=x&gt;'), 'Admin HTML must escape bug message');
+  assert.ok(adminGet.body.includes(tinyPng), 'Admin HTML must render attached bug screenshot');
+
   // Test Single Maze classifier logic in a lightweight mock DOM/Canvas
   const makePixelImg = (mode) => {
     const buf = new Uint8ClampedArray(20 * 20 * 4);

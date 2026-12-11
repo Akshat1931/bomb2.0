@@ -1085,6 +1085,9 @@
 
   // ── Bomb Overview Auto-Detect Scanner Modal ──────────────────
   let lastBombScan = null;
+  window.addEventListener('ktane:bomb-scanned', (ev) => {
+    if (ev?.detail) lastBombScan = ev.detail;
+  });
 
   function openBombScanModal() {
     const bd = $('scanBackdrop');
@@ -1264,6 +1267,146 @@
     }
   }
 
+  // ── Bug Report Modal ─────────────────────────────────────────
+  let bugScreenshotDataUrl = '';
+
+  function openBugReportModal() {
+    const bd = $('bugBackdrop');
+    if (!bd) return;
+    bd.classList.add('open');
+    renderBugReportModal();
+  }
+
+  function closeBugReportModal() {
+    $('bugBackdrop')?.classList.remove('open');
+  }
+
+  function compressBugImage(file, cb) {
+    const bUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        const sc = Math.min(1, 960 / Math.max(iw, ih));
+        const cw = Math.max(1, Math.round(iw * sc));
+        const ch = Math.max(1, Math.round(ih * sc));
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+        let dataUrl = cv.toDataURL('image/jpeg', 0.78);
+        if (dataUrl.length > 520000) dataUrl = cv.toDataURL('image/jpeg', 0.55);
+        cb(dataUrl);
+      } catch {
+        cb('');
+      } finally {
+        URL.revokeObjectURL(bUrl);
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(bUrl); cb(''); };
+    img.src = bUrl;
+  }
+
+  function renderBugReportModal() {
+    const body = $('bugModalBody');
+    if (!body) return;
+    const prefs = S.getPrefs();
+    const activeMod = getModuleMeta(prefs.activeSection);
+    const reporterName = window.BombRooms?.getDiscordDisplayName?.() || window.__bombAuthUser?.username || window.BombRooms?.getSavedName?.() || 'User';
+
+    body.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:12px;">
+        <div style="font-size:12.5px; color:var(--text-dim);">
+          Reporting as <strong>${esc(reporterName)}</strong> · Active module: <span class="cmd-row-tag">${esc(activeMod?.name || prefs.activeSection || 'General')}</span>
+        </div>
+        <div>
+          <label class="mk-label" for="bugMessageInput">What went wrong?</label>
+          <textarea id="bugMessageInput" rows="4" maxlength="2000" placeholder="Describe the issue, wrong answer, or UI glitch..."
+            style="width:100%; margin-top:5px; padding:10px 12px; background:var(--bg-input); border:1px solid var(--border-strong); color:var(--text-strong); border-radius:8px; resize:vertical; font-family:var(--font-sans); font-size:13px;"></textarea>
+        </div>
+        <div id="bugDropzone" class="scan-dropzone" style="padding:14px;">
+          <input id="bugFileInput" type="file" accept="image/*" hidden>
+          ${bugScreenshotDataUrl
+            ? `<div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                <img src="${esc(bugScreenshotDataUrl)}" alt="Attached screenshot" style="max-width:100%; max-height:170px; border-radius:8px; border:1px solid var(--border-strong);">
+                <button type="button" id="bugRemoveImgBtn" class="mk-btn small" style="color:var(--red);">Remove Screenshot</button>
+              </div>`
+            : `<div style="font-size:13px; color:var(--text-dim);">📸 Drop, Click, or Paste (<strong>Ctrl+V</strong>) an optional screenshot</div>`}
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; padding-top:4px;">
+          <button type="button" id="bugCancelBtn" class="mk-btn">Cancel</button>
+          <button type="button" id="bugSubmitBtn" class="mk-btn gold">Send Bug Report</button>
+        </div>
+      </div>`;
+
+    const dz = $('bugDropzone');
+    const fi = $('bugFileInput');
+    const attachFile = (file) => {
+      if (!file) return;
+      compressBugImage(file, (url) => {
+        if (!url) { UI.toast('Could not process that screenshot', 'err'); return; }
+        const draft = $('bugMessageInput')?.value || '';
+        bugScreenshotDataUrl = url;
+        renderBugReportModal();
+        if ($('bugMessageInput')) $('bugMessageInput').value = draft;
+      });
+    };
+
+    if (dz && fi) {
+      dz.onclick = (e) => { if (!e.target.closest('#bugRemoveImgBtn')) fi.click(); };
+      fi.onchange = () => { if (fi.files?.[0]) attachFile(fi.files[0]); fi.value = ''; };
+      dz.ondragover = (e) => { e.preventDefault(); e.stopPropagation(); dz.classList.add('dragover'); };
+      dz.ondragleave = (e) => { e.preventDefault(); dz.classList.remove('dragover'); };
+      dz.ondrop = (e) => {
+        e.preventDefault(); e.stopPropagation(); dz.classList.remove('dragover');
+        if (e.dataTransfer?.files?.[0]) attachFile(e.dataTransfer.files[0]);
+      };
+    }
+
+    $('bugRemoveImgBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const draft = $('bugMessageInput')?.value || '';
+      bugScreenshotDataUrl = '';
+      renderBugReportModal();
+      if ($('bugMessageInput')) $('bugMessageInput').value = draft;
+    });
+
+    $('bugCancelBtn')?.addEventListener('click', closeBugReportModal);
+    $('bugSubmitBtn')?.addEventListener('click', async () => {
+      const msg = ($('bugMessageInput')?.value || '').trim();
+      if (!msg && !bugScreenshotDataUrl) {
+        UI.toast('Please write a description or attach a screenshot first', 'err');
+        return;
+      }
+      const btn = $('bugSubmitBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+      try {
+        const res = await fetch('/api/reports', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: reporterName,
+            discordId: window.__bombAuthUser?.discord_id || '',
+            moduleId: prefs.activeSection || 'general',
+            message: msg,
+            screenshotDataUrl: bugScreenshotDataUrl,
+            pageUrl: window.location.pathname + window.location.hash
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to submit report');
+        bugScreenshotDataUrl = '';
+        closeBugReportModal();
+        UI.toast('🐞 Bug report submitted — visible in Admin Panel!', 'ok', 3000);
+      } catch (err) {
+        UI.toast(err.message || 'Could not submit bug report', 'err');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Send Bug Report'; }
+      }
+    });
+  }
+
   function formatKeyCombo(e) {
     const parts = [];
     if (e.ctrlKey || e.metaKey) parts.push('ctrl');
@@ -1352,6 +1495,7 @@
     $('tbThemeBtn')?.addEventListener('click', toggleTheme);
     $('tbDensityBtn')?.addEventListener('click', toggleDensity);
     $('tbZenBtn')?.addEventListener('click', toggleZen);
+    $('tbBugBtn')?.addEventListener('click', openBugReportModal);
     $('tbSettingsBtn')?.addEventListener('click', openSettingsModal);
     $('zenExitPill')?.addEventListener('click', toggleZen);
 
@@ -1441,10 +1585,15 @@
     $('settingsBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'settingsBackdrop') $('settingsBackdrop').classList.remove('open'); });
     $('scanCloseModalBtn')?.addEventListener('click', closeBombScanModal);
     $('scanBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'scanBackdrop') closeBombScanModal(); });
+    $('bugCloseModalBtn')?.addEventListener('click', closeBugReportModal);
+    $('bugBackdrop')?.addEventListener('click', (e) => { if (e.target.id === 'bugBackdrop') closeBugReportModal(); });
 
-    // Intercept Ctrl+V paste while Bomb Scanner modal is open
+    // Intercept Ctrl+V paste while Bomb Scanner or Bug Report modal is open
     window.addEventListener('paste', (e) => {
-      if (!$('scanBackdrop')?.classList.contains('open')) return;
+      const scanOpen = $('scanBackdrop')?.classList.contains('open');
+      const bugOpen = $('bugBackdrop')?.classList.contains('open');
+      if (!scanOpen && !bugOpen) return;
+      const targetInputId = scanOpen ? 'scanFileInput' : 'bugFileInput';
       const items = [...(e.clipboardData?.items || [])];
       const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
       if (imgItem) {
@@ -1452,7 +1601,7 @@
         e.stopPropagation();
         const file = imgItem.getAsFile();
         if (file) {
-          const inp = $('scanFileInput');
+          const inp = $(targetInputId);
           if (inp && window.BombDragDrop) window.BombDragDrop.feedFileToInput(inp, file);
         }
       } else if (window.BombDragDrop && e.clipboardData) {
@@ -1462,7 +1611,7 @@
           e.preventDefault();
           e.stopPropagation();
           window.BombDragDrop.fetchImageBlob(url, (file) => {
-            const inp = $('scanFileInput');
+            const inp = $(targetInputId);
             if (inp && file) window.BombDragDrop.feedFileToInput(inp, file);
           });
         }
@@ -1475,6 +1624,7 @@
       const sc = S.getPrefs().shortcuts || {};
 
       if (e.key === 'Escape') {
+        if ($('bugBackdrop')?.classList.contains('open')) { closeBugReportModal(); return; }
         if ($('scanBackdrop')?.classList.contains('open')) { closeBombScanModal(); return; }
         if ($('cmdBackdrop')?.classList.contains('open')) { closeCommandPalette(); return; }
         if ($('roomBackdrop')?.classList.contains('open')) { closeRoomModal(); return; }
@@ -1638,6 +1788,7 @@
     spawnModuleInstance,
     removeModuleInstance,
     openBombScanModal,
+    openBugReportModal,
     focusSection,
     setMode,
     toggleTheme,

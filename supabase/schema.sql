@@ -15,3 +15,18 @@ create table if not exists public.bomb_rooms (
 );
 
 create index if not exists bomb_rooms_updated_idx on public.bomb_rooms (updated_at desc);
+
+-- Bug Reports table (Viewable inside /admin)
+create table if not exists public.bomb_reports (
+  id text primary key,
+  username text not null default 'Guest',
+  discord_id text default '',
+  module_id text default 'general',
+  message text not null default '',
+  screenshot text default '',
+  page_url text default '',
+  status text not null default 'open',
+  created_at timestamptz not null default now()
+);
+
+create index if not exists bomb_reports_created_idx on public.bomb_reports (created_at desc);

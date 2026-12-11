@@ -2,6 +2,7 @@
  * api/admin.js — Admin Dashboard with Time-based Expirations & Detailed Timings
  */
 const { getAllUsers, updateUser } = require('../lib/supabase');
+const { getAllReports, updateReportStatus, deleteReport } = require('../lib/reports-store');
 
 function clean(str) {
   return (str || '').trim().replace(/^["']|["']$/g, '');
@@ -199,6 +200,20 @@ module.exports = async function handler(req, res) {
       reset:            { status: 'trial', trial_start: new Date().toISOString(), approved_at: null },
     }[action];
 
+    const reportId = params.get('report_id');
+    if (action === 'report_resolve' && reportId) {
+      await updateReportStatus(reportId, 'resolved');
+      return res.redirect(302, `/admin?key=${encodeURIComponent(key)}&msg=report_resolved`);
+    }
+    if (action === 'report_reopen' && reportId) {
+      await updateReportStatus(reportId, 'open');
+      return res.redirect(302, `/admin?key=${encodeURIComponent(key)}&msg=report_reopened`);
+    }
+    if (action === 'report_delete' && reportId) {
+      await deleteReport(reportId);
+      return res.redirect(302, `/admin?key=${encodeURIComponent(key)}&msg=report_deleted`);
+    }
+
     if (updates && id) await updateUser(id, updates);
     return res.redirect(302, `/admin?key=${encodeURIComponent(key)}&msg=${action}`);
   }
@@ -216,7 +231,10 @@ align-items:center;justify-content:center;min-height:100vh;margin:0;}
     return;
   }
 
-  const users = await getAllUsers().catch(() => []);
+  const rawUsers = await getAllUsers().catch(() => []);
+  const rawReports = await getAllReports().catch(() => []);
+  const users = Array.isArray(rawUsers) ? rawUsers : [];
+  const reports = Array.isArray(rawReports) ? rawReports : [];
   const safeKey = encodeURIComponent(key);
   const msg = req.query.msg;
 
@@ -226,6 +244,7 @@ align-items:center;justify-content:center;min-height:100vh;margin:0;}
   const approved    = users.filter(u => u.status && u.status.startsWith('approved')).length;
   const expired     = users.filter(u => u.status === 'expired').length;
   const denied      = users.filter(u => u.status === 'denied').length;
+  const openBugs    = reports.filter(r => r.status !== 'resolved').length;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -291,6 +310,7 @@ align-items:center;justify-content:center;min-height:100vh;margin:0;}
     <div class="stat"><div class="stat-n" style="color:#b388ff">${pending}</div><div class="stat-l">Pending Approval</div></div>
     <div class="stat"><div class="stat-n" style="color:#fb8c00">${expired}</div><div class="stat-l">Expired / Timed Out</div></div>
     <div class="stat"><div class="stat-n" style="color:#ef5350">${denied}</div><div class="stat-l">Denied</div></div>
+    <div class="stat"><div class="stat-n" style="color:#f472b6">${openBugs}</div><div class="stat-l">Open Bugs</div></div>
   </div>
 
   <div class="card">
@@ -307,6 +327,73 @@ align-items:center;justify-content:center;min-height:100vh;margin:0;}
       </tbody>
     </table>
   </div>
+
+  <div class="header" style="margin-top:34px; margin-bottom:14px;">
+    <div>
+      <h2 style="color:#f8fafc; font-size:20px; font-weight:800;">🐞 User Bug Reports (${reports.length})</h2>
+      <div class="sub">Submitted directly from the solver toolbar with active module context &amp; screenshots</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <table>
+      <thead><tr>
+        <th>Reporter &amp; Time</th>
+        <th>Module</th>
+        <th>Bug Details</th>
+        <th>Screenshot</th>
+        <th>Status &amp; Actions</th>
+      </tr></thead>
+      <tbody>
+        ${reports.length ? reports.map(r => {
+          const when = r.created_at ? new Date(r.created_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+          const isRes = r.status === 'resolved';
+          return `<tr>
+            <td>
+              <div style="font-weight:700; color:#f1f5f9;">${escHtml(r.username || 'Guest')}</div>
+              ${r.discord_id ? `<div style="font-size:11px; color:#64748b; font-family:monospace;">${escHtml(r.discord_id)}</div>` : ''}
+              <div style="font-size:11px; color:#64748b;">${when}</div>
+            </td>
+            <td><span style="padding:3px 9px; border-radius:6px; background:#131538; border:1px solid rgba(255,255,255,0.12); font-family:monospace; font-size:11px;">${escHtml(r.module_id || 'general')}</span></td>
+            <td style="max-width:340px; white-space:pre-wrap; word-break:break-word; font-size:13px; color:#e2e8f0;">${escHtml(r.message || '(No text description)')}</td>
+            <td>
+              ${r.screenshot ? `<img src="${escHtml(r.screenshot)}" alt="Bug screenshot" onclick="openBugImg(this.src)" style="max-width:140px; max-height:90px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); cursor:zoom-in;">` : '<span style="color:#64748b; font-size:12px;">No screenshot</span>'}
+            </td>
+            <td>
+              <div style="margin-bottom:8px;">
+                <span style="padding:3px 9px; border-radius:20px; font-size:11px; font-weight:700; color:${isRes ? '#00e676' : '#fbbf24'}; background:${isRes ? 'rgba(0,230,118,0.12)' : 'rgba(251,191,36,0.12)'}; border:1px solid ${isRes ? '#00e67640' : '#fbbf2440'};">${isRes ? '✓ Resolved' : '● Open'}</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <form method="POST" style="margin:0;">
+                  <input type="hidden" name="key" value="${escHtml(key)}">
+                  <input type="hidden" name="report_id" value="${escHtml(r.id)}">
+                  <input type="hidden" name="action" value="${isRes ? 'report_reopen' : 'report_resolve'}">
+                  <button type="submit" class="btn-apply" style="background:${isRes ? '#475569' : '#16a34a'};">${isRes ? 'Reopen' : 'Resolve'}</button>
+                </form>
+                <form method="POST" style="margin:0;" onsubmit="return confirm('Delete this bug report?')">
+                  <input type="hidden" name="key" value="${escHtml(key)}">
+                  <input type="hidden" name="report_id" value="${escHtml(r.id)}">
+                  <input type="hidden" name="action" value="report_delete">
+                  <button type="submit" class="btn-apply" style="background:#b91c1c;">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>`;
+        }).join('') : '<tr><td colspan="5" class="empty">No bug reports submitted yet</td></tr>'}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="bugImgModal" onclick="this.style.display='none'" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:9999; align-items:center; justify-content:center; padding:24px;">
+    <img id="bugImgFull" src="" style="max-width:95vw; max-height:92vh; border-radius:12px; border:1px solid rgba(255,255,255,0.2);">
+  </div>
+  <script>
+    function openBugImg(src) {
+      var m = document.getElementById('bugImgModal');
+      var im = document.getElementById('bugImgFull');
+      if (m && im) { im.src = src; m.style.display = 'flex'; }
+    }
+  </script>
 
   <div class="contact-note">
     <div>

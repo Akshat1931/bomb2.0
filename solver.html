@@ -918,6 +918,7 @@
           <button id="tbThemeBtn" type="button" class="tb-btn" title="Toggle Dark / Light Theme">☾ Dark</button>
           <button id="tbDensityBtn" type="button" class="tb-btn" title="Toggle Display Density">Cozy</button>
           <button id="tbZenBtn" type="button" class="tb-btn" title="Distraction-Free Mode (Alt+Z)">⛶</button>
+          <button id="tbBugBtn" type="button" class="tb-btn" title="Report a Bug (with optional screenshot)">🐞</button>
           <button id="tbSettingsBtn" type="button" class="tb-btn" title="Preferences &amp; Shortcuts">⚙</button>
         </div>
       </header>
@@ -939,8 +940,11 @@
         <div id="wsEmptyState" class="ws-empty" style="display:none;">
           <div style="font-size:28px; margin-bottom:8px;">◈</div>
           <h3 style="margin:0 0 6px; color:var(--text-strong);">Continuous Workspace is Empty</h3>
-          <p style="margin:0 0 14px; font-size:13px;">Select any module from the sidebar or press <kbd>Ctrl+K</kbd> to append it here.</p>
-          <button type="button" class="mk-btn gold" onclick="window.BombWorkspace.openModule('solverSection')">+ Open Maze Solver</button>
+          <p style="margin:0 0 14px; font-size:13px;">Drop a complete <strong>Bomb Screenshot</strong> right here to auto-open all modules at once, pick from the sidebar, or press <kbd>Ctrl+K</kbd>.</p>
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="mk-btn gold" onclick="window.BombWorkspace.openBombScanModal()">📷 Scan Bomb Screenshot</button>
+            <button type="button" class="mk-btn" onclick="window.BombWorkspace.openModule('solverSection')">+ Open Maze Solver</button>
+          </div>
         </div>
 
         <div id="workspaceStage" class="ws-stage">
@@ -2426,6 +2430,17 @@
         <button id="scanCloseModalBtn" type="button" class="ws-icon-btn">✕</button>
       </div>
       <div id="scanModalBody" class="ui-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Bug Report Modal -->
+  <div id="bugBackdrop" class="ui-backdrop" role="dialog" aria-modal="true" aria-label="Report a Bug">
+    <div class="ui-modal" style="max-width:520px;">
+      <div class="ui-modal-head">
+        <div class="ui-modal-title">🐞 Report a Bug</div>
+        <button id="bugCloseModalBtn" type="button" class="ws-icon-btn">✕</button>
+      </div>
+      <div id="bugModalBody" class="ui-modal-body"></div>
     </div>
   </div>
 
