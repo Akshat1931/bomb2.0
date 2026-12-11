@@ -1722,7 +1722,7 @@
         <div class="ui-eyebrow">— COMPLETE REFERENCE GUIDE</div>
         <h2 class="ui-title">📘 Bomb 2.0 Defusal Operations Manual</h2>
         <p class="ui-sub" style="margin:0 auto;">
-          Complete searchable guide for all 30 modules, OCR workflows, dual workspace modes, multiplayer manual sharing, and keyboard shortcuts.
+          Complete searchable guide for all 34 modules, OCR workflows, dual workspace modes, multiplayer manual sharing, and keyboard shortcuts.
         </p>
       </div>
 
@@ -1730,7 +1730,7 @@
       <div class="mk-card" style="margin-bottom:20px;">
         <div style="display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
           <input type="text" id="helpFilterInput" oninput="filterHelpCards(this.value)"
-            placeholder="🔍 Search all 30 modules by name, alias, or OCR capability (e.g. wire, wof, gif, chess, circuit)..."
+            placeholder="🔍 Search all 34 modules by name, alias, or OCR capability (e.g. wire, wof, gif, chess, circuit)..."
             style="flex:1; min-width:240px; padding:10px 14px; font-size:13.5px;">
           <button type="button" class="mk-btn" onclick="document.getElementById('helpFilterInput').value=''; filterHelpCards('');">Clear</button>
         </div>
@@ -2301,13 +2301,16 @@
   <section id="laundrySection" class="page-section"></section>
   <section id="battleshipSection" class="page-section"></section>
   <section id="bluescreenSection" class="page-section"></section>
+  <section id="balanceSection" class="page-section"></section>
+  <section id="echoSection" class="page-section"></section>
+  <section id="simpleWiresSection" class="page-section"></section>
 
   <section id="aboutSection" class="page-section">
     <div class="mod-shell">
       <div class="ui-module-intro">
         <div class="ui-eyebrow">— SYSTEM ARCHITECTURE</div>
         <h2 class="ui-title">About Bomb 2.0</h2>
-        <p class="ui-sub">A cohesive, multiplayer-ready KTaNE tactical companion featuring 30 game solvers, local vision OCR, dual navigation modes, and real-time room manual synchronization.</p>
+        <p class="ui-sub">A cohesive, multiplayer-ready KTaNE tactical companion featuring 34 game solvers, local vision OCR, dual navigation modes, and real-time room manual synchronization.</p>
       </div>
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px;">
         <div class="mk-card" style="margin:0;">
@@ -2336,7 +2339,7 @@
     <div class="ui-modal">
       <div class="cmd-input-row">
         <span style="font-size:16px;">🔍</span>
-        <input id="cmdInput" class="cmd-input" type="text" placeholder="Search 30 modules, aliases (wof, cw, gif), or commands..." autocomplete="off">
+        <input id="cmdInput" class="cmd-input" type="text" placeholder="Search 34 modules, aliases (wof, cw, gif), or commands..." autocomplete="off">
         <span class="tb-kbd">Esc</span>
       </div>
       <div id="cmdList" class="cmd-list"></div>
@@ -2488,6 +2491,9 @@
   <script src="./laundry-module.js?v=20261124_v1"></script>
   <script src="./battleship-module.js?v=20261124_v1"></script>
   <script src="./bluescreen-module.js?v=20261211_v1"></script>
+  <script src="./balance-module.js?v=20261211_v1"></script>
+  <script src="./echo-module.js?v=20261211_v1"></script>
+  <script src="./simple-wires-module.js?v=20261211_v1"></script>
   <script src="./dragdrop-helper.js?v=20261124_v1"></script>
   <script>
     let img1 = null, img2 = null;
@@ -2901,7 +2907,7 @@
       setStatus('Upload both images to get the answer.');
     }
 
-    // ── Help Manual Filters (Driven by BombRegistry — all 30 modules) ──────
+    // ── Help Manual Filters (Driven by BombRegistry — all 34 modules) ──────
     let currentHelpCategory = 'all';
 
     function renderHelpCards() {

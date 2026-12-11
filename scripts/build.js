@@ -378,7 +378,7 @@ const TRIAL_SNIPPET = `
           '<div class="g-feature-desc">Instant activation upon sign-in</div>',
         '</div>',
         '<div class="g-feature-item">',
-          '<div class="g-feature-title">🎯 14 Modules</div>',
+          '<div class="g-feature-title">🎯 34+ Solvers</div>',
           '<div class="g-feature-desc">Wires, Button, Mazes & more</div>',
         '</div>',
         '<div class="g-feature-item">',

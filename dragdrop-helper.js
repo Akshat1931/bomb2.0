@@ -608,6 +608,26 @@
           if (file && input) feedFileToInput(input, file);
           break;
         }
+        case 'balanceSection': {
+          const input = document.getElementById('balanceFileInput');
+          if (file && input) feedFileToInput(input, file);
+          break;
+        }
+        case 'echoSection': {
+          const input = document.getElementById('echoFileInput');
+          if (file && input) feedFileToInput(input, file);
+          break;
+        }
+        case 'simpleWiresSection': {
+          const input = document.getElementById('simpleWiresFileInput');
+          if (file && input) feedFileToInput(input, file);
+          break;
+        }
+        case 'memorySection': {
+          const input = document.getElementById('memoryFileInput');
+          if (file && input) feedFileToInput(input, file);
+          break;
+        }
       }
     }
   }
@@ -752,6 +772,7 @@
     attachDropzone('switchesDropzone', (file) => feedFileToInput(document.getElementById('switchesFileInput'), file));
     attachDropzone('knobsManualDrop', (entries) => feedFilesSequentially(document.getElementById('knobsManualFile'), entries), { multi: true });
     attachDropzone('wireManualDrop', (file) => feedFileToInput(document.getElementById('wireManualFile'), file));
+    attachDropzone('memoryDropzone', (file) => feedFileToInput(document.getElementById('memoryFileInput'), file));
 
     // Single Maze boxes b1 & b2 attach directly in solver.html via handleBoxDrop -> handleSingleMazeImages
   }

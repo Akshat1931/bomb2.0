@@ -22,7 +22,7 @@ const ALLOWED_MANUAL_KEYS = new Set([
   'knobs', 'wireseq', 'circuit', 'astrology_stars', 'astrology_map',
   'hangman', 'button_rules', 'wof_rules', 'laundry_manual',
   'battleship_manual', 'search_words', 'memory_rules', 'piano_codes',
-  'simons_table', 'complex_preset'
+  'simons_table', 'complex_preset', 'echo_pairs', 'simple_wires_manual'
 ]);
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

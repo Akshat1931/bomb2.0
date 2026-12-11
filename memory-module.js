@@ -89,6 +89,28 @@ Stage 5
       padding-bottom: 8px;
       text-align: left;
     }
+    .memory-dropzone {
+      border: 1.5px dashed rgba(245, 197, 66, 0.45);
+      border-radius: 10px;
+      padding: 12px 10px;
+      margin-bottom: 14px;
+      cursor: pointer;
+      background: rgba(255, 216, 117, 0.04);
+      transition: all 0.15s ease;
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
+    .memory-dropzone:hover, .memory-dropzone.dragover {
+      border-color: #ffd875;
+      background: rgba(255, 216, 117, 0.1);
+      color: #fff;
+    }
+    .memory-ocr-status {
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      min-height: 16px;
+    }
     .memory-stage-indicator {
       display: flex;
       justify-content: space-between;
@@ -350,7 +372,14 @@ Stage 5
             <!-- Stage Control Card -->
             <div class="memory-card">
               <div class="memory-card-title">Active Stage Inputs</div>
-              
+
+              <input type="file" id="memoryFileInput" accept="image/*" style="display:none;" onchange="window.handleMemoryFile(this)">
+              <div id="memoryDropzone" class="memory-dropzone" onclick="document.getElementById('memoryFileInput')?.click()">
+                <div style="font-weight:700; color:#ffd875;">📷 Click, drop or Ctrl+V Memory screenshot</div>
+                <div style="font-size:11.5px; color:#94a3b8; margin-top:2px;">Reads green display digit &amp; 4 white button labels automatically</div>
+              </div>
+              <div id="memoryOcrStatus" class="memory-ocr-status"></div>
+
               <!-- Stage Dot Indicator -->
               <div class="memory-stage-indicator">
                 <div class="memory-stage-dot active" id="memory-dot-1">Stage 1</div>
@@ -842,8 +871,221 @@ Stage 5
     solveMemory();
   }
 
+  // ── MEMORY SCREENSHOT VISION (Mann-Upadhyay-12/Bomb) ───────
+  function memPieces(mask, W, H) {
+    const seen = new Uint8Array(W * H), stack = new Int32Array(W * H), out = [];
+    for (let s = 0; s < W * H; s++) {
+      if (!mask[s] || seen[s]) continue;
+      let top = 0, n = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+      stack[top++] = s; seen[s] = 1;
+      while (top) {
+        const p = stack[--top], x = p % W, y = (p - x) / W; n++;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const q = ny * W + nx;
+          if (mask[q] && !seen[q]) { seen[q] = 1; stack[top++] = q; }
+        }
+      }
+      out.push({ x0, y0, x1, y1, n, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    }
+    return out;
+  }
+
+  function locateMemory({ data, width: W, height: H }) {
+    const px = (i) => [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
+    const green = new Uint8Array(W * H), white = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const [r, g, b] = px(i);
+      if (g > 140 && g - r > 60 && g - b > 30) green[i] = 1;
+      if (Math.min(r, g, b) > 200) white[i] = 1;
+    }
+    const gp = memPieces(green, W, H).filter((p) => p.h >= H * 0.05 && p.y1 < H * 0.65);
+    if (!gp.length) return { reason: 'No green display number found — is this the Memory module?' };
+    const dispPiece = gp.sort((a, b) => b.n - a.n)[0];
+    const display = [dispPiece.x0, dispPiece.y0, dispPiece.x1, dispPiece.y1];
+
+    const wp = memPieces(white, W, H).filter((p) => p.y0 > dispPiece.y1 + H * 0.05 && p.h >= H * 0.035 && p.h <= H * 0.2);
+    let row = [];
+    for (const p of wp) {
+      const r = wp.filter((o) => Math.min(o.y1, p.y1) - Math.max(o.y0, p.y0) >= Math.min(o.h, p.h) * 0.5);
+      if (r.length > row.length) row = r;
+    }
+    row.sort((a, b) => a.x0 - b.x0);
+    const labels = [];
+    for (const p of row) {
+      const last = labels[labels.length - 1];
+      if (last && p.x0 <= last[2] + W * 0.01) {
+        last[0] = Math.min(last[0], p.x0); last[1] = Math.min(last[1], p.y0);
+        last[2] = Math.max(last[2], p.x1); last[3] = Math.max(last[3], p.y1);
+      } else {
+        labels.push([p.x0, p.y0, p.x1, p.y1]);
+      }
+    }
+
+    const bandTop = dispPiece.y1 + Math.round(H * 0.03);
+    const bandBot = labels.length ? Math.min(...labels.map((l) => l[1])) - Math.round(H * 0.06) : Math.round(H * 0.65);
+    const dotMask = new Uint8Array(W * H), litMask = new Uint8Array(W * H);
+    for (let y = Math.max(0, bandTop); y < Math.min(H, bandBot); y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x, [r, g, b] = px(i);
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        if (mx >= 47 && mx - mn < 40 && mx < 90) dotMask[i] = 1;
+        if (mx > 110 && mx - mn > 50) { dotMask[i] = 1; litMask[i] = 1; }
+      }
+    }
+    const dots = memPieces(dotMask, W, H).filter((p) => p.w >= W * 0.015 && p.w <= W * 0.06 && Math.abs(p.w - p.h) <= Math.max(2, p.w * 0.35));
+    const lit = dots.filter((d) => {
+      let n = 0;
+      for (let y = d.y0; y <= d.y1; y++) for (let x = d.x0; x <= d.x1; x++) n += litMask[y * W + x];
+      return n > d.w * d.h * 0.3;
+    }).length;
+
+    if (labels.length !== 4) {
+      return { display, labels, dots: { total: dots.length, lit }, reason: `Found ${labels.length} button labels instead of 4 — type them below.` };
+    }
+    return { display, labels, dots: { total: dots.length, lit } };
+  }
+
+  function memInkCanvas(src, [x0, y0, x1, y1], test, h = 64) {
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, pad = Math.round(bh * 0.35);
+    const k = h / Math.max(1, bh);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((bw + pad * 2) * k));
+    c.height = Math.max(1, Math.round((bh + pad * 2) * k));
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    const out = g.getImageData(0, 0, c.width, c.height);
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const sx = Math.round(x / k) - pad + x0, sy = Math.round(y / k) - pad + y0;
+        if (sx < 0 || sy < 0 || sx >= src.width || sy >= src.height) continue;
+        const i = (sy * src.width + sx) * 4;
+        if (test(src.data[i], src.data[i + 1], src.data[i + 2])) {
+          const o = (y * c.width + x) * 4;
+          out.data[o] = out.data[o + 1] = out.data[o + 2] = 0;
+        }
+      }
+    }
+    g.putImageData(out, 0, 0);
+    return c;
+  }
+
+  async function readMemoryImage(img) {
+    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, W, H);
+    const id = ctx.getImageData(0, 0, W, H);
+    const loc = locateMemory(id);
+    if (!loc.display) return { ok: false, reason: loc.reason };
+    const S = window.BombLogic && window.BombLogic.search;
+    if (!S || typeof S.ensureOCRWorker !== 'function') {
+      return { ok: false, reason: 'OCR engine unavailable — enter digits manually.' };
+    }
+    const worker = await S.ensureOCRWorker();
+    const isGreen = (r, g, b) => g > 140 && g - r > 60 && g - b > 30;
+    const isWhite = (r, g, b) => Math.min(r, g, b) > 170;
+    const read1 = async (box, test) => {
+      if ((box[2] - box[0] + 1) / Math.max(1, box[3] - box[1] + 1) < 0.55) return 1;
+      await worker.setParameters({ tessedit_char_whitelist: '1234', tessedit_pageseg_mode: '10' });
+      const t = String((await worker.recognize(memInkCanvas(id, box, test)))?.data?.text || '').replace(/[^1-4]/g, '');
+      return t ? Number(t[0]) : null;
+    };
+    const display = await read1(loc.display, isGreen);
+    let labels = [];
+    if (loc.labels.length === 4) {
+      await worker.setParameters({ tessedit_char_whitelist: '1234', tessedit_pageseg_mode: '7' });
+      const unionBox = [
+        Math.min(...loc.labels.map((b) => b[0])), Math.min(...loc.labels.map((b) => b[1])),
+        Math.max(...loc.labels.map((b) => b[2])), Math.max(...loc.labels.map((b) => b[3]))
+      ];
+      const line = String((await worker.recognize(memInkCanvas(id, unionBox, isWhite)))?.data?.text || '').replace(/[^1-4]/g, '');
+      const perm = (a) => a.length === 4 && new Set(a).size === 4;
+      if (perm(line.split(''))) labels = line.split('').map(Number);
+      else {
+        for (const box of loc.labels) labels.push(await read1(box, isWhite));
+        const known = labels.filter((v, i) => v && labels.indexOf(v) === i);
+        if (known.length === 3) {
+          const miss = [1, 2, 3, 4].find((n) => !known.includes(n));
+          labels = labels.map((v, i) => (v && labels.indexOf(v) === i ? v : miss));
+        }
+      }
+    }
+    const sure = display !== null && labels.length === 4 && new Set(labels).size === 4 && labels.every(Boolean);
+    return {
+      ok: display !== null,
+      display,
+      labels,
+      dots: loc.dots,
+      sure,
+      reason: loc.reason || (display === null ? 'Could not read display number — select it manually.' : '')
+    };
+  }
+
+  function processMemoryImageFile(file) {
+    if (!file) return;
+    const statusEl = document.getElementById('memoryOcrStatus');
+    const say = (html) => { if (statusEl) statusEl.innerHTML = html; };
+    say('<span style="color:#ffd875;">Reading Memory screenshot…</span>');
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const res = await readMemoryImage(img);
+          if (!res.ok) {
+            say(`<span style="color:#ff6b63;">⚠ ${res.reason}</span>`);
+            return;
+          }
+          if (res.display >= 1 && res.display <= 4) selectMemoryDisplay(res.display);
+          if (res.labels && res.labels.length) {
+            const btnInput = document.getElementById('memoryButtonsInput');
+            if (btnInput) {
+              btnInput.value = res.labels.filter(Boolean).join('');
+              handleMemoryButtonsInput(btnInput);
+            }
+          }
+          const stageNote = res.dots && res.dots.total > 0 ? ` (Stage ${res.dots.lit + 1}/${res.dots.total})` : '';
+          say(res.sure
+            ? `<span style="color:#4ade80;">✓ Read Display ${res.display}, Buttons ${res.labels.join('')}${stageNote}</span>`
+            : `<span style="color:#ffd875;">⚠ Read Display ${res.display ?? '?'}, Buttons ${res.labels.map((v) => v || '?').join('')}${stageNote} — verify above.</span>`);
+        } catch (err) {
+          say(`<span style="color:#ff6b63;">⚠ ${err.message}</span>`);
+        }
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleMemoryFile(input) {
+    const file = input.files && input.files[0];
+    if (file) processMemoryImageFile(file);
+    input.value = '';
+  }
+
+  window.MemoryVision = { locateMemory };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('paste', (e) => {
+      const sec = document.getElementById('memorySection');
+      if (!sec || !sec.classList.contains('active')) return;
+      for (const item of (e.clipboardData?.items || [])) {
+        if (item.type && item.type.startsWith('image/')) {
+          e.preventDefault();
+          const f = item.getAsFile();
+          if (f) processMemoryImageFile(f);
+          break;
+        }
+      }
+    });
+  }
+
   // ── PUBLIC EXPORTS ─────────────────────────────────────────
   window.initMemoryModule = initMemoryModule;
+  window.handleMemoryFile = handleMemoryFile;
   window.selectMemoryDisplay = selectMemoryDisplay;
   window.handleMemoryButtonsInput = handleMemoryButtonsInput;
   window.handleMemoryRulesInput = handleMemoryRulesInput;

@@ -166,7 +166,9 @@
     'battleshipText',
     'whosManualRulesArea',
     'searchWordsTextarea',
-    'buttonRulesInput'
+    'buttonRulesInput',
+    'echoPairsInput',
+    'simpleWiresManualInput'
   ]);
 
   function isTrackableInput(el) {

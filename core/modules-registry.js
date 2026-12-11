@@ -1,6 +1,6 @@
 /**
  * Canonical Module Registry for Bomb 2.0
- * Central metadata for all 30 game modules + documentation tabs:
+ * Central metadata for all 34 game modules + documentation tabs:
  * navigation, fuzzy search aliases, categories, OCR capabilities, and lazy initializers.
  */
 (function () {
@@ -60,9 +60,9 @@
     },
     {
       id: 'memory', sectionId: 'memorySection', name: 'Memory', shortName: 'Memory',
-      icon: '🧠', category: 'words', initFn: 'initMemoryModule', ocr: null,
+      icon: '🧠', category: 'words', initFn: 'initMemoryModule', ocr: 'Module Screenshot',
       aliases: ['memory', 'stages', 'position', 'label', 'recall'],
-      desc: '5-stage Memory tracker with editable rules and automatic history recall.'
+      desc: '5-stage Memory tracker with screenshot OCR, editable rules, and history recall.'
     },
     {
       id: 'password', sectionId: 'passwordSection', name: 'Password', shortName: 'Password',
@@ -203,10 +203,28 @@
       desc: 'Needy Bluescreen crash solver: reads 4-digit error & crash counts to find the module to power cycle.'
     },
     {
+      id: 'balance', sectionId: 'balanceSection', name: 'Balance', shortName: 'Balance',
+      icon: '⚖️', category: 'words', initFn: 'initBalanceModule', ocr: 'Equation Image',
+      aliases: ['balance', 'chemistry', 'chemical', 'equation', 'stoichiometry', 'formula', 'coefficients'],
+      desc: 'Exact chemical equation balancer with subscript OCR cleanup and atom-tally check.'
+    },
+    {
+      id: 'echo', sectionId: 'echoSection', name: 'Echo', shortName: 'Echo',
+      icon: '🔁', category: 'words', initFn: 'initEchoModule', ocr: 'Word Image',
+      aliases: ['echo', 'pairs', '10 stages', 'word pair'],
+      desc: '10-stage Echo lookup matching shown words against helper word pairs with OCR.'
+    },
+    {
+      id: 'simplewires', sectionId: 'simpleWiresSection', name: 'Simple Wires', shortName: 'Wires (3–6)',
+      icon: '〰️', category: 'wires', initFn: 'initSimpleWiresModule', ocr: 'Wires Image',
+      aliases: ['wires', 'simple wires', 'cut wire', 'red blue yellow white black', '3 wires', '6 wires'],
+      desc: '3–6 colored wires solver with pixel color detection, serial checks, and rule manual.'
+    },
+    {
       id: 'help', sectionId: 'helpSection', name: 'Defusal Manual & Help', shortName: 'Manual / Help',
       icon: '📘', category: 'guides', initFn: null, ocr: null,
       aliases: ['help', 'guide', 'manual', 'docs', 'shortcuts', 'tips'],
-      desc: 'Searchable reference guide covering all 30 modules, shortcuts, and workflows.'
+      desc: 'Searchable reference guide covering all 34 modules, shortcuts, and workflows.'
     },
     {
       id: 'about', sectionId: 'aboutSection', name: 'About & Setup', shortName: 'About',

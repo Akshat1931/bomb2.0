@@ -321,7 +321,9 @@ async function testUiAndDragDropContracts() {
   assert.strictEqual(BS.matchBombTitleToModule('QVEENS').sectionId, 'nqueenSection');
   assert.strictEqual(BS.matchBombTitleToModule('THE EYE').needy, true);
   assert.strictEqual(BS.matchBombTitleToModule('PRESSURE').needy, true);
-  assert.strictEqual(BS.matchBombTitleToModule('BALANCE').infoOnly, true);
+  assert.strictEqual(BS.matchBombTitleToModule('BALANCE').sectionId, 'balanceSection');
+  assert.strictEqual(BS.matchBombTitleToModule('ECHO').sectionId, 'echoSection');
+  assert.strictEqual(BS.matchBombTitleToModule('BLUESCREEN').sectionId, 'bluescreenSection');
 
   // Red battery border pixel check
   const redBuf = new Uint8ClampedArray(40 * 40 * 4);
@@ -369,7 +371,7 @@ async function testUiAndDragDropContracts() {
   assert.strictEqual(BS.matchBombTitleToModule('SYMBOLS').sectionId, 'symbolsSection');
   assert.strictEqual(BS.matchBombTitleToModule('CIRCUIT').sectionId, 'circuitSection');
   assert.strictEqual(BS.matchBombTitleToModule('LOGIC').sectionId, 'logicSection');
-  assert.strictEqual(BS.matchBombTitleToModule('WIRES').infoOnly, true);
+  assert.strictEqual(BS.matchBombTitleToModule('WIRES').sectionId, 'simpleWiresSection');
 
   BS.applyScanSelectionToWorkspace(
     ['pipesSection', 'switchesSection', 'knobsSection', 'searchSection', 'searchSection', 'knobsSection', 'switchesSection', 'pipesSection'],
@@ -569,11 +571,86 @@ async function testBluescreenAndSearch() {
 
   // Integration wiring checks
   const ddSrc = fs.readFileSync(path.join(ROOT, 'dragdrop-helper.js'), 'utf8');
-  assert.ok(ddSrc.includes("case 'bluescreenSection':") && ddSrc.includes('bluescreenFileInput'), 'Missing dragdrop wiring for bluescreenSection');
+  for (const sec of ['bluescreenSection', 'balanceSection', 'echoSection', 'simpleWiresSection', 'memorySection']) {
+    assert.ok(ddSrc.includes(`case '${sec}':`), `Missing dragdrop wiring for ${sec}`);
+  }
   const sbSrc = fs.readFileSync(path.join(ROOT, 'serial-bar.js'), 'utf8');
-  assert.ok(sbSrc.includes('bluescreenSerialInput'), 'Missing serial-bar wiring for Bluescreen');
+  assert.ok(sbSrc.includes('bluescreenSerialInput') && sbSrc.includes('simpleWiresSerialInput'), 'Missing serial-bar wiring');
 
   console.log('✓ Bluescreen & upgraded Search tests passed');
+}
+
+async function testBalanceEchoSimpleWiresAndMemory() {
+  const prevBombLogic = global.window?.BombLogic;
+  global.window = prevBombLogic ? { BombLogic: prevBombLogic } : {};
+  delete global.document;
+  if (!global.window.BombLogic) require(path.join(ROOT, 'bomb-logic.js'));
+  require(path.join(ROOT, 'balance-module.js'));
+  require(path.join(ROOT, 'echo-module.js'));
+  require(path.join(ROOT, 'simple-wires-module.js'));
+  require(path.join(ROOT, 'memory-module.js'));
+
+  // 1. Balance Solver & OCR repair
+  const Bal = global.window.BalanceSolver;
+  assert.strictEqual(Bal.balanceEquation('KNO3 -> KNO2 + O2').answer, '2 2 1');
+  assert.strictEqual(Bal.balanceEquation('Fe + O2 -> Fe2O3').answer, '4 3 2');
+  assert.strictEqual(Bal.balanceEquation('AlCl3 + Na3PO4 -> AlPO4 + NaCl').answer, '1 1 1 3');
+  assert.strictEqual(Bal.fixOcrFormulaSide('KN03 + Cl2'), 'KNO3 + Cl2');
+  const rep = Bal.repairEquation(['AlCl3 + NaSPO4'], ['AlPO4 + NaCl']);
+  assert.ok(rep && rep.equation.includes('Na3PO4'), 'repairEquation should recover Na3PO4 uniquely');
+  assert.strictEqual(Bal.repairEquation(['CH? + O2'], ['CO2 + H2O']), null, 'repairEquation refuses ambiguous ties');
+
+  // 2. Echo Solver
+  const Ech = global.window.EchoSolver;
+  const parsedEcho = Ech.parseEchoPairs(Ech.SAMPLE_PAIRS);
+  assert.strictEqual(parsedEcho.pairs.length, 5);
+  assert.strictEqual(Ech.lookupEcho(parsedEcho, 'COYLY').to, 'CHACE');
+  assert.strictEqual(Ech.lookupEcho(parsedEcho, 'COYLI').to, 'CHACE'); // 1-edit OCR tolerance
+  assert.strictEqual(Ech.lookupEcho(parsedEcho, 'CHACE').onRight, 'COYLY');
+
+  // 3. Simple Wires Solver & Pixel Vision
+  const SW = global.window.SimpleWiresSolver;
+  const parsedSw = SW.parseWiresManual(SW.SAMPLE_MANUAL);
+  const wRes = SW.solveWires(parsedSw, ['yellow', 'black', 'blue', 'red', 'black', 'white'], 'AB123');
+  assert.strictEqual(wRes.cut, 3, '6 wires sample fallback cuts 4th wire (index 3)');
+  const wResOddNoYel = SW.solveWires(parsedSw, ['blue', 'black', 'blue', 'red', 'black', 'white'], 'AB123');
+  assert.strictEqual(wResOddNoYel.cut, 2, '6 wires with no yellow and odd serial cuts 3rd wire (index 2)');
+  const wRes3 = SW.solveWires(parsedSw, ['red', 'blue', 'white'], 'AB124');
+  assert.strictEqual(wRes3.cut, 1, '3 wires with no yellow -> cut second wire (index 1)');
+  // Synthetic 4-wire picture (red, yellow, blue, black)
+  const ww = 160, wh = 160;
+  const wd = new Uint8ClampedArray(ww * wh * 4);
+  for (let i = 0; i < wd.length; i += 4) { wd[i] = 31; wd[i + 1] = 34; wd[i + 2] = 40; wd[i + 3] = 255; }
+  const wireCols = [[220, 40, 40], [235, 200, 40], [45, 110, 235], [10, 10, 12]];
+  const wireXs = [30, 62, 94, 126];
+  wireXs.forEach((cx, wi) => {
+    const [r, g, b] = wireCols[wi];
+    for (let y = 30; y <= 115; y++) {
+      for (let x = cx - 4; x <= cx + 4; x++) {
+        const idx = (y * ww + x) * 4;
+        if (y < 52) { wd[idx] = 140; wd[idx + 1] = 145; wd[idx + 2] = 152; } // grey top cap
+        else { wd[idx] = r; wd[idx + 1] = g; wd[idx + 2] = b; }
+      }
+    }
+  });
+  const wPx = SW.readWiresPixels({ data: wd, width: ww, height: wh });
+  assert.deepStrictEqual(wPx.wires, ['red', 'yellow', 'blue', 'black']);
+
+  // 4. Memory Vision locateMemory
+  const MV = global.window.MemoryVision;
+  const mw = 140, mh = 160;
+  const md = new Uint8ClampedArray(mw * mh * 4);
+  for (let i = 0; i < md.length; i += 4) { md[i] = 28; md[i + 1] = 30; md[i + 2] = 38; md[i + 3] = 255; }
+  // Green display box (upper middle)
+  for (let y = 24; y <= 48; y++) for (let x = 58; x <= 80; x++) { const i = (y * mw + x) * 4; md[i] = 20; md[i + 1] = 220; md[i + 2] = 60; }
+  // 4 White button labels (lower half)
+  [25, 52, 79, 106].forEach((bx) => {
+    for (let y = 96; y <= 114; y++) for (let x = bx; x <= bx + 10; x++) { const i = (y * mw + x) * 4; md[i] = 245; md[i + 1] = 245; md[i + 2] = 245; }
+  });
+  const mLoc = MV.locateMemory({ data: md, width: mw, height: mh });
+  assert.ok(mLoc.display && mLoc.labels && mLoc.labels.length === 4, 'locateMemory should detect display + 4 buttons');
+
+  console.log('✓ Balance, Echo, Simple Wires & Memory Vision tests passed');
 }
 
 (async () => {
@@ -582,6 +659,7 @@ async function testBluescreenAndSearch() {
   await testClientCoreAndAutoJoin();
   await testUiAndDragDropContracts();
   await testBluescreenAndSearch();
+  await testBalanceEchoSimpleWiresAndMemory();
   console.log('\nAll automated checks passed!');
   process.exit(0);
 })().catch((err) => {

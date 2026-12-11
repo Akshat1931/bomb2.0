@@ -114,6 +114,10 @@
     if (srWords) manuals.search_words = srWords;
     const memRules = document.getElementById('memoryRulesInput')?.value;
     if (memRules) manuals.memory_rules = memRules;
+    const echoPairs = lsGet('bombvision_echo_pairs');
+    if (echoPairs) manuals.echo_pairs = echoPairs;
+    const swManual = lsGet('bombvision_wires_manual');
+    if (swManual) manuals.simple_wires_manual = swManual;
 
     return manuals;
   }
@@ -203,6 +207,8 @@
         setInputVal('hmWordText', val);
       });
       syncLs('ktane_piano_codes', m.piano_codes, 'Piano Codes');
+      syncLs('bombvision_echo_pairs', m.echo_pairs, 'Echo Pairs', (val) => setInputVal('echoPairsInput', val));
+      syncLs('bombvision_wires_manual', m.simple_wires_manual, 'Simple Wires', (val) => setInputVal('simpleWiresManualInput', val));
 
       if (m.button_rules && setInputVal('buttonRulesInput', m.button_rules)) appliedLabels.push('Button');
       if (m.wof_rules && setInputVal('whosManualRulesArea', m.wof_rules)) appliedLabels.push("Who's on First");
